@@ -76,3 +76,4 @@ textarea{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:8px;font-
 .sim .res b{display:block;font-size:18px;margin-top:2px}
 .foot{padding:20px 18px 30px;text-align:center}
 code{background:#f1f5f9;padding:1px 4px;border-radius:4px;font-size:12px}
+.epsbar{display:flex;gap:14px;font-size:13px;margin:0 0 6px}.epsbar label{display:flex;align-items:center;gap:4px;cursor:pointer}

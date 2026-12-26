@@ -333,11 +333,16 @@
 
   // 막대·점마다 값 표시(오르내림을 바로 읽을 수 있게). 점이 많으면 생략.
   const valueLabels = { id: 'valueLabels', afterDatasetsDraw(ch) {
-    if (ch.config.options.noLabels) return; const ctx = ch.ctx; ctx.save(); ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+    if (ch.config.options.noLabels) return; const ctx = ch.ctx; ctx.save(); ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; const boxes = [];
     ch.data.datasets.forEach((ds, i) => { const meta = ch.getDatasetMeta(i); if (meta.hidden || ds.data.length > 16) return;
       meta.data.forEach((el, j) => { const v = ds.data[j]; if (!fin(v)) return; ctx.fillStyle = ds.type === 'line' || ch.config.type === 'line' ? '#b91c1c' : '#334155';
         const t = ds.yAxisID === 'y1' || /%/.test(ds.label) ? v.toFixed(1) + '%' : (Math.abs(v) >= 10000 ? nf(v / 10000, 1) + '조' : nf(v));
-        ctx.fillText(t, el.x, el.y - 4); }); });
+        // 겹치면 점 아래 → 더 위 순서로 옮겨 숫자끼리 겹치지 않게
+        const w = ctx.measureText(t).width + 2, h = 11, area = ch.chartArea;
+        const hit = (y) => boxes.some((b) => Math.abs(b.x - el.x) * 2 < (b.w + w) && Math.abs(b.y - y) < h);
+        let y = el.y - 4;
+        for (const cand of [el.y - 4, el.y + 13, el.y - 15, el.y + 24, el.y - 26]) { if (cand - h >= area.top - 2 && cand <= area.bottom && !hit(cand)) { y = cand; break; } }
+        boxes.push({ x: el.x, y, w }); ctx.fillText(t, el.x, y); }); });
     ctx.restore(); } };
   function chart(id, cfg) {
     if (S.charts[id]) S.charts[id].destroy();
@@ -360,10 +365,39 @@
       { label: '매출액', data: qs2.map((q) => fin(Q(q, 'rev')) ? Q(q, 'rev') / 100 : null), backgroundColor: '#a7f3d0' },
       { label: '영업이익', data: qs2.map((q) => fin(Q(q, 'op')) ? Q(q, 'op') / 100 : null), backgroundColor: '#059669' },
     ] }, options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { ticks: { callback: (x) => nf(x) } } } } });
+    // 최근 4개 분기 합(연환산 아님, 실제 4개 분기 합계). 연속 4개 분기가 다 있을 때만 점을 만든다.
+    const qk = (q) => { const m = /^(\d{4})Q([1-4])$/.exec(q); return m ? +m[1] * 4 + (+m[2] - 1) : null; };
+    const allQ = Object.keys(c.quarterly || {}).filter((q) => qk(q) != null).sort();
+    const byK = {}; allQ.forEach((q) => { byK[qk(q)] = c.quarterly[q]; });
+    const ttm = (q, k) => { const n = qk(q); let s = 0; for (let i = 0; i < 4; i++) { const v = (byK[n - i] || {})[k]; if (!fin(v)) return null; s += v; } return s; };
+    const tq = allQ.filter((q) => fin(ttm(q, 'rev')) && fin(ttm(q, 'op'))).slice(-16);
+    const has = tq.length > 0;
+    $('ttmEmpty').textContent = has ? '' : '연속된 4개 분기 실적이 없어 그릴 수 없어요.';
+    chart('chTTM', { data: { labels: tq, datasets: [
+      { type: 'bar', label: '매출액(4분기 합)', data: tq.map((q) => ttm(q, 'rev') / 100), backgroundColor: '#c4b5fd', yAxisID: 'y' },
+      { type: 'bar', label: '영업이익(4분기 합)', data: tq.map((q) => ttm(q, 'op') / 100), backgroundColor: '#7c3aed', yAxisID: 'y' },
+      { type: 'line', label: '영업이익률(%)', data: tq.map((q) => { const r = ttm(q, 'rev'); return r ? +(ttm(q, 'op') / r * 100).toFixed(1) : null; }), borderColor: '#dc2626', yAxisID: 'y1', tension: .2 },
+    ] }, options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { ticks: { callback: (x) => nf(x) } }, y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: (x) => x + '%' } } } } });
     const p = c.prices || {};
     const pts = (p.months || []).map((mo, i) => [mo, p.close && p.close[i]]).filter((x) => fin(x[1]) && x[1] > 0);
-    chart('chPrice', { type: 'line', data: { labels: pts.map((x) => x[0]), datasets: [{ label: '월말 종가(원)', data: pts.map((x) => x[1]), borderColor: '#0f172a', pointRadius: 0, borderWidth: 1.5 }] },
-      options: { noLabels: true, maintainAspectRatio: false, scales: { y: { type: 'logarithmic', ticks: { callback: (x) => nf(x) } }, x: { ticks: { maxTicksLimit: 12 } } } } });
+    // EPS: 순이익 ÷ 지금 주식수. 월말 주가가 분할·병합을 반영한 수정주가라 같은 주식 기준이 된다.
+    const shN = (S.v && S.v.shares) || c.shares;
+    const labels = pts.map((x) => x[0]); const at = {}; labels.forEach((m, i) => { at[m] = i; });
+    const qEnd = (q) => { const m = /^(\d{4})Q([1-4])$/.exec(q); return m ? m[1] + '-' + String(+m[2] * 3).padStart(2, '0') : null; };
+    const epsQ = labels.map(() => null), epsT = labels.map(() => null);
+    if (shN > 0) allQ.forEach((q) => { const i = at[qEnd(q)]; if (i == null) return;
+      const n = Q(q, 'ni'); if (fin(n)) epsQ[i] = Math.round(n * 1e6 / shN);
+      const t = ttm(q, 'ni'); if (fin(t)) epsT[i] = Math.round(t * 1e6 / shN); });
+    const showT = $('epsT').checked, showQ = $('epsQ').checked, anyEps = epsQ.some(fin) || epsT.some(fin);
+    $('epsNote').textContent = !shN ? '주식수 자료가 없어 EPS를 계산하지 못했어요.' : !anyEps ? '분기 순이익 자료가 없어 EPS를 그리지 못했어요.'
+      : `EPS = 순이익(지배주주) ÷ 지금 주식수 ${nf(shN)}주(${S.v && S.v.shares ? '우리 대시보드 적정가 계산과 같은 주식수' : '공시 주식수'}). 과거 주가가 분할·병합을 반영한 수정주가라 같은 기준으로 맞췄어요. 분기 값은 분기 끝 달에 찍었어요. 오른쪽 눈금(원)이에요.`;
+    const dsets = [{ label: '월말 종가(원)', data: pts.map((x) => x[1]), borderColor: '#0f172a', pointRadius: 0, borderWidth: 1.5, yAxisID: 'y' }];
+    if (showT) dsets.push({ label: '최근 4개 분기 합 EPS(원)', data: epsT, borderColor: '#7c3aed', backgroundColor: '#7c3aed', pointRadius: 2, borderWidth: 2, spanGaps: true, yAxisID: 'y1' });
+    if (showQ) dsets.push({ label: '분기 EPS(원)', data: epsQ, borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointRadius: 2.5, borderWidth: 1, borderDash: [4, 3], spanGaps: true, yAxisID: 'y1' });
+    const useY1 = anyEps && (showT || showQ);
+    chart('chPrice', { type: 'line', data: { labels, datasets: dsets },
+      options: { noLabels: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { type: 'logarithmic', ticks: { callback: (x) => nf(x) } }, x: { ticks: { maxTicksLimit: 12 } },
+        y1: { display: useY1, position: 'right', grid: { drawOnChartArea: true, color: (cx) => cx.tick && cx.tick.value === 0 ? '#64748b' : 'transparent', lineWidth: (cx) => cx.tick && cx.tick.value === 0 ? 1.5 : 0 }, ticks: { callback: (x) => nf(x) } } } } });
   }
 
   function renderVal(price) {
@@ -608,6 +642,7 @@
     try { history.replaceState(null, '', location.search + '#' + t); } catch (e) {}
   }
   function bind() {
+    ['epsT', 'epsQ'].forEach((id) => $(id).addEventListener('change', () => { if (S.c) renderCharts(); }));
     $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) switchTab(b.dataset.tab); });
     $('recent').addEventListener('click', (e) => { const b = e.target.closest('button[data-code]'); if (b) openCode(b.dataset.code); });
     $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); const code = findCode($('searchInput').value); if (code) { $('searchInput').value = ''; openCode(code); } else banner('그 이름이나 코드의 종목을 우리 대시보드 목록에서 찾지 못했어요.', true); });
