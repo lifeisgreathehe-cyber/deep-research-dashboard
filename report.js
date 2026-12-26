@@ -8,7 +8,7 @@
  *   const html = DRReport.render({
  *     parts,            // [{id, title, sections:[{id, title}]}]  (parts.js의 DR_PARTS 형식)
  *     sections,         // {항목id: {body(마크다운), na_reason}}
- *     cover,            // 선택: {name, code, date, headline, summary, stats:[[이름, 값]], table:{cols, rows:[[이름, ...값]]}}
+ *     cover,            // 선택: {name, code, date, headline, by(쓴 쪽 이름, 기본 제미나이), summary, stats:[[이름, 값]], table:{cols, rows:[[이름, ...값]]}}
  *     extras,           // 선택: (partId) => 그 부 뒤에 붙일 HTML(이미 안전한 HTML)
  *     sources,          // 선택: [{title, date, url}]
  *     statusBadge,      // 선택: (항목id) => HTML 배지
@@ -95,7 +95,7 @@
     let h = '<article class="rp">';
     const c = o.cover;
     if (c) {
-      h += `<header class="rp-cover"><div class="rp-cname">${esc(c.name)} <span>(${esc(c.code)})</span></div>${c.headline ? `<div class="rp-headline">${esc(c.headline)}</div>` : ''}<div class="rp-meta">${esc(c.date || '')} · 제미나이 독자 분석 · 숫자는 공시·시세 자동 수집</div>`;
+      h += `<header class="rp-cover"><div class="rp-cname">${esc(c.name)} <span>(${esc(c.code)})</span></div>${c.headline ? `<div class="rp-headline">${esc(c.headline)}</div>` : ''}<div class="rp-meta">${esc(c.date || '')} · ${esc(c.by || '제미나이')} 독자 분석 · 숫자는 공시·시세 자동 수집</div>`;
       h += `<div class="rp-covergrid"><div class="rp-coverleft">${c.summary ? `<div class="rp-boxlab">개요</div>${md(splitCites(c.summary).body)}` : ''}</div>`;
       if (c.stats && c.stats.length) h += `<table class="rp-stats"><tbody>${c.stats.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table>`;
       h += '</div>';

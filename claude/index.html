@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Claude 정성분석 리포트: 화면 코드는 상위 폴더(제미나이 대시보드)와 같고, 정성 분석만 이 폴더 qual/ 에서 읽음. 외부 스크립트 막음 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://lifeisgreathehe-cyber.github.io https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Claude 정성분석 리포트 · 숫자는 자동, 정성 분석은 Claude</title>
+<link rel="stylesheet" href="../style.css?v=20261226e">
+<link rel="stylesheet" href="../report.css?v=20261226e">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="row between wrapgap">
+      <div>
+        <div class="badges">
+          <span class="badge blue">숫자: 우리 대시보드 자동 연동</span>
+          <span class="badge green">정성 분석: Claude 작성 원고</span>
+          <span id="syncBadge" class="badge gray">자료 확인 중…</span>
+        </div>
+        <h1 id="title">기업을 골라 주세요</h1>
+        <p id="subtitle" class="muted"></p>
+      </div>
+      <form id="searchForm" class="search" autocomplete="off">
+        <input id="searchInput" type="text" placeholder="종목명 또는 코드 (예: 삼성전자, 005930)" list="coList">
+        <datalist id="coList"></datalist>
+        <button type="submit" class="btn primary">열기</button>
+      </form>
+    </div>
+    <div id="recent" class="recent"></div>
+    <div id="doneList" class="recent"></div>
+    <nav id="tabs" class="tabs">
+      <button data-tab="overview" class="active">1. 개요·지배구조</button>
+      <button data-tab="fin">2. 재무 10년</button>
+      <button data-tab="val">3. 사이클·가치평가</button>
+      <button data-tab="qual" class="accent">4. 정성 분석(Claude)</button>
+      <button data-tab="gurus">5. 3대 거장</button>
+      <button data-tab="src">6. 출처·기준</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="banner" class="banner hidden"></div>
+  <section id="kpis" class="kpis"></section>
+
+  <section id="p-overview" class="panel">
+    <div class="grid3">
+      <div class="card"><div class="lab blue">어떤 회사인가</div><div id="ovBiz" class="txt"></div></div>
+      <div class="card"><div class="lab green">전망</div><div id="ovOutlook" class="txt"></div></div>
+      <div class="card dark-l"><div class="lab">투자 판단</div><div id="ovOpinion" class="txt"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>최대주주·특수관계인 지분</h2><div id="ovHolders"></div></div>
+      <div class="card"><h2>최근 뉴스</h2><div id="ovNews"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>IR 자료·공시 원문</h2><div id="ovIr"></div></div>
+      <div class="card"><h2>배당</h2><div id="ovDiv"></div></div>
+    </div>
+  </section>
+
+  <section id="p-fin" class="panel hidden">
+    <div class="grid2">
+      <div class="card"><h2>연간 매출·영업이익(억원)과 영업이익률</h2><div class="chart"><canvas id="chAnnual"></canvas></div></div>
+      <div class="card"><h2>분기 매출·영업이익(억원)</h2><div class="chart"><canvas id="chQuarter"></canvas></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>최근 4개 분기 합 매출·영업이익(억원)과 영업이익률</h2><div class="chart"><canvas id="chTTM"></canvas></div><div id="ttmEmpty" class="note"></div><p class="muted" style="font-size:12px;margin:4px 0 0">분기마다 그 분기까지 4개 분기를 더한 값이에요. 빠진 분기가 있으면 그 점은 만들지 않아요.</p></div>
+    </div>
+    <div class="card"><h2>월말 주가 (로그 눈금)</h2><div class="epsbar"><label><input type="checkbox" id="epsT" checked> 최근 4개 분기 합 EPS</label><label><input type="checkbox" id="epsQ" checked> 분기 EPS</label></div><div class="chart tall"><canvas id="chPrice"></canvas></div><div id="epsNote" class="note"></div></div>
+    <div class="card">
+      <div class="row between"><h2>재무 표 (연결, 억원)</h2>
+        <div class="seg" id="finSeg"><button data-f="annual" class="on">연간</button><button data-f="quarter">분기</button><button data-f="cash">현금흐름·순차입</button></div>
+      </div>
+      <div id="finTable" class="tablewrap"></div>
+      <p id="finTtmNote" class="note"></p>
+      <p class="note">순차입금 = 차입금(리스 제외) − 현금 − 단기금융상품. FCF = 영업활동현금흐름 − 유형자산 투자. 공시(DART) 숫자를 우리 대시보드가 매일 모은 그대로 보여 줘요.</p>
+    </div>
+  </section>
+
+  <section id="p-val" class="panel hidden">
+    <div class="grid2">
+      <div class="card"><h2>5년 기대수익률 시나리오 <span class="badge blue">우리 대시보드 판단</span></h2><div id="valScen"></div></div>
+      <div class="card"><h2>직접 가정해 보기</h2><div id="valSim"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>과거 이익률 충격과 회복</h2><div class="chart"><canvas id="chShock"></canvas></div><div id="valShock" class="note"></div></div>
+      <div class="card"><h2>매출 성장률 × 매출총이익률 민감도 (영업이익, 억원)</h2><div id="valSens" class="tablewrap"></div></div>
+    </div>
+    <div class="card"><h2>Claude 시나리오 <span class="badge amber">Claude 추정</span></h2><div id="valGem"></div></div>
+  </section>
+
+  <section id="p-qual" class="panel hidden">
+    <div id="qualHead" class="note"></div>
+    <div id="qualBody"></div>
+  </section>
+
+  <section id="p-gurus" class="panel hidden">
+    <p class="note">왼쪽 점수는 우리 대시보드가 공시 숫자로 자동 채점한 판단이에요. 오른쪽은 Claude가 독자적으로 매긴 점수이고, Claude 원고가 있는 회사만 나와요.</p>
+    <div id="guruBody" class="grid3"></div>
+  </section>
+
+
+  <section id="p-src" class="panel hidden">
+    <div class="card"><h2>숫자는 어디서 오나요</h2><div id="srcTable" class="tablewrap"></div></div>
+    <div class="card"><h2>원칙</h2>
+      <ul class="txt list">
+        <li>실적·시세·지분·배당·가치평가 숫자는 모두 우리 대시보드(kcosmetics-dashboard)가 자동으로 모은 공개 파일을 읽어요. 이 저장소는 DART·KOSIS를 직접 부르지 않아 하루 호출 한도를 나눠 쓰지 않아요.</li>
+        <li>정성 분석은 제미나이 대시보드와 같은 6부 50개 항목 요청문(같은 확정 숫자)에 Claude가 직접 답한 글이에요. 기존 대시보드의 판단(적정가·시나리오·원고)을 옮기지 않고 사업보고서·IR·뉴스·증권사 리포트를 보고 따로 분석했어요.</li>
+        <li>Claude 분석에 들어 있는 숫자는 화면의 자동 숫자를 덮어쓰지 않고, 언제나 <span class="badge amber">Claude 추정</span> 표시와 함께 따로 보여 줘요.</li>
+        <li>원고는 모두 글자로만 보여 줘요. HTML이나 스크립트가 들어 있어도 실행되지 않아요.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer class="wrap foot muted">개인 리서치용 화면이에요. 투자 판단 전에 공시 원문을 꼭 함께 확인하세요.</footer>
+<script src="../vendor/chart.umd.min.js"></script>
+<script src="config.js"></script>
+<script src="../parts.js?v=20261226e"></script>
+<script src="../report.js?v=20261226e"></script>
+<script src="../app.js?v=20261226e"></script>
+</body>
+</html>
