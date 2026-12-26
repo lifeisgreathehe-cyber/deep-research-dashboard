@@ -298,46 +298,95 @@
     $('ovDiv').innerHTML = ys.length ? `<table><thead><tr><th>연도</th><th>주당 배당</th><th>배당성향</th><th>당시 수익률</th></tr></thead><tbody>${ys.map((y) => `<tr><td>${esc(y)}</td><td>${won(dv[y].dps)}</td><td>${pct(dv[y].payout)}</td><td>${pct(dv[y].yield)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">배당 자료가 없어요.</p>';
   }
 
+  // 재무 표: 연간·분기 열 + 맨 오른쪽 '최근 4개 분기 합' 열. 매출액·영업이익은 증가율 줄과 색(증가 붉은색, 감소 파란색).
+  const qKey = (q) => { const m = /^(\d{4})Q([1-4])$/.exec(q); return m ? +m[1] * 4 + (+m[2] - 1) : null; };
+  const qName = (n) => Math.floor(n / 4) + 'Q' + (n % 4 + 1);
+  function qIndex() { const by = {}; Object.keys(S.c.quarterly || {}).forEach((q) => { const n = qKey(q); if (n != null) by[n] = S.c.quarterly[q]; }); return by; }
+  // n번 분기에서 끝나는 4개 분기 합. 하나라도 비면 null.
+  function sum4(by, n, k) { let t = 0; for (let i = 0; i < 4; i++) { const v = (by[n - i] || {})[k]; if (!fin(v)) return null; t += v; } return t; }
+  function ttmInfo() {
+    const by = qIndex(); const ks = Object.keys(by).map(Number).sort((x, y) => x - y);
+    for (let i = ks.length - 1; i >= 0; i--) { const n = ks[i]; if (fin(sum4(by, n, 'rev')) || fin(sum4(by, n, 'op'))) return { by, n, from: qName(n - 3), to: qName(n) }; }
+    return null;
+  }
+  // 증가율 글자와 방향. 적자가 끼면 흑자전환·적자전환·적자확대·적자축소.
+  function growth(cur, prev) {
+    if (!fin(cur) || !fin(prev)) return { t: '–', d: 0 };
+    const d = cur > prev ? 1 : cur < prev ? -1 : 0;
+    if (prev > 0 && cur > 0) return { t: (cur / prev * 100 - 100 >= 0 ? '+' : '') + (cur / prev * 100 - 100).toFixed(1) + '%', d };
+    if (prev <= 0 && cur > 0) return { t: '흑자전환', d: 1 };
+    if (prev > 0 && cur <= 0) return { t: '적자전환', d: -1 };
+    if (prev === 0 && cur === 0) return { t: '–', d: 0 };
+    return { t: cur < prev ? '적자확대' : '적자축소', d };
+  }
   function finRows(kind) {
-    const c = S.c;
+    const c = S.c; const T = ttmInfo(); const TT = '__ttm';
+    const bs = c.bs_latest || {}; const lt = c.latest || {};
+    const bsv = (k) => !['equity_parent', 'debt', 'cash', 'st_fin'].includes(k) ? null : fin(bs[k === 'equity_parent' ? 'equity' : k]) ? bs[k === 'equity_parent' ? 'equity' : k] : (lt.period === (T && T.to) && fin(lt[k]) ? lt[k] : null);
+    const ttmHead = T ? `최근 4분기 합\n(${T.from}~${T.to})` : '최근 4분기 합';
+    // 열 값 읽기: get(col, key), prevOf(col, key) = 비교 대상(전년·전년동기·직전 4분기 합)
+    let cols, get, prev;
     if (kind === 'quarter') {
-      const qs2 = Object.keys(c.quarterly || {}).sort().slice(-12);
-      const g = (q, k) => (c.quarterly[q] || {})[k];
-      return { cols: qs2, rows: [
-        ['매출액', (q) => eok(g(q, 'rev')), 1], ['매출총이익', (q) => eok(g(q, 'gp'))], ['영업이익', (q) => eok(g(q, 'op')), 1],
-        ['영업이익률', (q) => fin(g(q, 'op')) && g(q, 'rev') ? pct(g(q, 'op') / g(q, 'rev') * 100) : '–'], ['순이익', (q) => eok(g(q, 'ni'))],
+      const by = qIndex();
+      cols = Object.keys(c.quarterly || {}).filter((q) => qKey(q) != null).sort().slice(-12);
+      get = (q, k) => { if (q === TT) return T && ['rev', 'gp', 'op', 'ni', 'sga'].includes(k) ? sum4(T.by, T.n, k) : (T ? bsv(k) : null); return (c.quarterly[q] || {})[k]; };
+      prev = (q, k) => q === TT ? (T ? sum4(T.by, T.n - 4, k) : null) : (by[qKey(q) - 4] || {})[k];
+    } else {
+      cols = Object.keys(c.annual || {}).sort().slice(-10);
+      get = (y, k) => { if (y === TT) return T && ['rev', 'gp', 'op', 'ni', 'sga'].includes(k) ? sum4(T.by, T.n, k) : (T ? bsv(k) : null); return (c.annual[y] || {})[k]; };
+      prev = (y, k) => y === TT ? (T ? sum4(T.by, T.n - 4, k) : null) : (c.annual[String(+y - 1)] || {})[k];
+    }
+    if (T) cols = cols.concat(TT);
+    const head = (col) => col === TT ? ttmHead : col;
+    const ratio = (col, n, d) => { const x = get(col, n), y = get(col, d); return fin(x) && y ? pct(x / y * 100) : '–'; };
+    const nd = (col) => fin(get(col, 'debt')) ? get(col, 'debt') - (get(col, 'cash') || 0) - (get(col, 'st_fin') || 0) : null;
+    const amt = (k) => (col) => eok(get(col, k));
+    const col4 = (k) => (col) => { const g = growth(get(col, k), prev(col, k)); return g.d > 0 ? 'up' : g.d < 0 ? 'dn' : ''; };
+    const gr = (k) => (col) => growth(get(col, k), prev(col, k)).t;
+    const yLab = kind === 'quarter' ? '전년동기 대비' : '전년 대비';
+    if (kind === 'cash') {
+      const fcf = (col) => fin(get(col, 'ocf')) && fin(get(col, 'capex')) ? get(col, 'ocf') - Math.abs(get(col, 'capex')) : null;
+      return { cols, head, rows: [
+        ['영업활동현금흐름', amt('ocf'), 1], ['유형자산 투자(CAPEX)', (y) => eok(fin(get(y, 'capex')) ? -Math.abs(get(y, 'capex')) : null)], ['잉여현금흐름(FCF)', (y) => eok(fcf(y)), 1],
+        ['투자활동현금흐름', amt('icf')], ['재무활동현금흐름', amt('fincf')], ['배당금 지급', amt('div_paid')], ['자사주 매입', amt('buyback')],
+        ['차입금(리스 제외)', amt('debt')], ['현금+단기금융', (y) => eok(fin(get(y, 'cash')) ? get(y, 'cash') + (get(y, 'st_fin') || 0) : null)], ['순차입금', (y) => eok(nd(y)), 1],
       ] };
     }
-    const ys = Object.keys(c.annual || {}).sort().slice(-10);
-    const a = (y, k) => (c.annual[y] || {})[k];
-    const nd = (y) => fin(a(y, 'debt')) ? a(y, 'debt') - (a(y, 'cash') || 0) - (a(y, 'st_fin') || 0) : null;
-    const fcf = (y) => fin(a(y, 'ocf')) && fin(a(y, 'capex')) ? a(y, 'ocf') - Math.abs(a(y, 'capex')) : null;
-    if (kind === 'cash') return { cols: ys, rows: [
-      ['영업활동현금흐름', (y) => eok(a(y, 'ocf')), 1], ['유형자산 투자(CAPEX)', (y) => eok(fin(a(y, 'capex')) ? -Math.abs(a(y, 'capex')) : null)], ['잉여현금흐름(FCF)', (y) => eok(fcf(y)), 1],
-      ['투자활동현금흐름', (y) => eok(a(y, 'icf'))], ['재무활동현금흐름', (y) => eok(a(y, 'fincf'))], ['배당금 지급', (y) => eok(a(y, 'div_paid'))], ['자사주 매입', (y) => eok(a(y, 'buyback'))],
-      ['차입금(리스 제외)', (y) => eok(a(y, 'debt'))], ['현금+단기금융', (y) => eok(fin(a(y, 'cash')) ? a(y, 'cash') + (a(y, 'st_fin') || 0) : null)], ['순차입금', (y) => eok(nd(y)), 1],
-    ] };
-    return { cols: ys, rows: [
-      ['매출액', (y) => eok(a(y, 'rev')), 1], ['매출총이익', (y) => eok(a(y, 'gp'))], ['매출총이익률', (y) => fin(a(y, 'gp')) && a(y, 'rev') ? pct(a(y, 'gp') / a(y, 'rev') * 100) : '–'],
-      ['판매관리비', (y) => eok(a(y, 'sga'))], ['영업이익', (y) => eok(a(y, 'op')), 1], ['영업이익률', (y) => fin(a(y, 'op')) && a(y, 'rev') ? pct(a(y, 'op') / a(y, 'rev') * 100) : '–'],
-      ['순이익(지배)', (y) => eok(a(y, 'ni')), 1], ['자본(지배)', (y) => eok(a(y, 'equity_parent'))],
-      ['ROE', (y) => fin(a(y, 'ni')) && a(y, 'equity_parent') > 0 ? pct(a(y, 'ni') / a(y, 'equity_parent') * 100) : '–'],
-      ['순차입금', (y) => eok(nd(y))], ['FCF', (y) => eok(fcf(y))], ['주당 배당', (y) => S.c.dividends && S.c.dividends[y] ? won(S.c.dividends[y].dps) : '–'],
-    ] };
+    const rows = [
+      ['매출액', amt('rev'), 1, col4('rev')], [`└ 증가율(${yLab})`, gr('rev'), 0, col4('rev'), 'g'],
+      ['매출총이익', amt('gp')], ['매출총이익률', (col) => ratio(col, 'gp', 'rev')],
+    ];
+    if (kind !== 'quarter') rows.push(['판매관리비', amt('sga')]);
+    rows.push(['영업이익', amt('op'), 1, col4('op')], [`└ 증가율(${yLab})`, gr('op'), 0, col4('op'), 'g'], ['영업이익률', (col) => ratio(col, 'op', 'rev')]);
+    if (kind === 'quarter') { rows.push(['순이익', amt('ni')]); return { cols, head, rows }; }
+    const fcf = (col) => fin(get(col, 'ocf')) && fin(get(col, 'capex')) ? get(col, 'ocf') - Math.abs(get(col, 'capex')) : null;
+    rows.push(['순이익(지배)', amt('ni'), 1], ['자본(지배)', amt('equity_parent')],
+      ['ROE', (col) => fin(get(col, 'ni')) && get(col, 'equity_parent') > 0 ? pct(get(col, 'ni') / get(col, 'equity_parent') * 100) : '–'],
+      ['순차입금', (col) => eok(nd(col))], ['FCF', (col) => eok(fcf(col))], ['주당 배당', (y) => y !== TT && S.c.dividends && S.c.dividends[y] ? won(S.c.dividends[y].dps) : '–']);
+    return { cols, head, rows };
   }
   function renderFin(kind) {
     document.querySelectorAll('#finSeg button').forEach((b) => b.classList.toggle('on', b.dataset.f === kind));
-    const { cols, rows } = finRows(kind);
-    $('finTable').innerHTML = cols.length ? `<table><thead><tr><th>항목</th>${cols.map((y) => `<th>${esc(y)}</th>`).join('')}</tr></thead><tbody>${rows.map(([n, f, hl]) => `<tr class="${hl ? 'hl' : ''}"><td>${esc(n)}</td>${cols.map((y) => `<td>${esc(f(y))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="muted">공시 실적이 아직 없어요.</p>';
+    const { cols, rows, head } = finRows(kind);
+    const T = ttmInfo();
+    $('finTable').innerHTML = cols.length ? `<table class="fint"><thead><tr><th>항목</th>${cols.map((y) => `<th class="${y === '__ttm' ? 'ttm' : ''}">${esc(head(y)).replace('\n', '<br>')}</th>`).join('')}</tr></thead><tbody>${rows.map(([n, f, hl, cf, g]) => `<tr class="${hl ? 'hl' : ''}${g ? ' gr' : ''}"><td>${esc(n)}</td>${cols.map((y) => `<td class="${y === '__ttm' ? 'ttm ' : ''}${cf ? cf(y) : ''}">${esc(f(y))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="muted">공시 실적이 아직 없어요.</p>';
+    $('finTtmNote').textContent = !T ? '' : kind === 'cash'
+      ? `최근 4분기 합 열(${T.from}~${T.to}): 분기 현금흐름 자료가 없어 차입금·현금·순차입금만 ${T.to} 말 재무상태표로 적었어요.`
+      : `최근 4분기 합 열 = ${T.from}~${T.to} 4개 분기 실적을 더한 값. 증가율은 그 직전 4개 분기 합(${qName(T.n - 7)}~${qName(T.n - 4)})과 비교해요. 이익률은 4분기 합끼리, ROE는 4분기 순이익 ÷ ${T.to} 말 자본, 순차입금은 ${T.to} 말 재무상태표로 계산했어요. 분기 자료가 없는 판매관리비·FCF·배당은 비워 뒀어요. 증가는 붉은색, 감소는 파란색이에요.`;
   }
 
   // 막대·점마다 값 표시(오르내림을 바로 읽을 수 있게). 점이 많으면 생략.
   const valueLabels = { id: 'valueLabels', afterDatasetsDraw(ch) {
-    if (ch.config.options.noLabels) return; const ctx = ch.ctx; ctx.save(); ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+    if (ch.config.options.noLabels) return; const ctx = ch.ctx; ctx.save(); ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; const boxes = [];
     ch.data.datasets.forEach((ds, i) => { const meta = ch.getDatasetMeta(i); if (meta.hidden || ds.data.length > 16) return;
       meta.data.forEach((el, j) => { const v = ds.data[j]; if (!fin(v)) return; ctx.fillStyle = ds.type === 'line' || ch.config.type === 'line' ? '#b91c1c' : '#334155';
         const t = ds.yAxisID === 'y1' || /%/.test(ds.label) ? v.toFixed(1) + '%' : (Math.abs(v) >= 10000 ? nf(v / 10000, 1) + '조' : nf(v));
-        ctx.fillText(t, el.x, el.y - 4); }); });
+        // 겹치면 점 아래 → 더 위 순서로 옮겨 숫자끼리 겹치지 않게
+        const w = ctx.measureText(t).width + 2, h = 11, area = ch.chartArea;
+        const hit = (y) => boxes.some((b) => Math.abs(b.x - el.x) * 2 < (b.w + w) && Math.abs(b.y - y) < h);
+        let y = el.y - 4;
+        for (const cand of [el.y - 4, el.y + 13, el.y - 15, el.y + 24, el.y - 26]) { if (cand - h >= area.top - 2 && cand <= area.bottom && !hit(cand)) { y = cand; break; } }
+        boxes.push({ x: el.x, y, w }); ctx.fillText(t, el.x, y); }); });
     ctx.restore(); } };
   function chart(id, cfg) {
     if (S.charts[id]) S.charts[id].destroy();
@@ -360,10 +409,39 @@
       { label: '매출액', data: qs2.map((q) => fin(Q(q, 'rev')) ? Q(q, 'rev') / 100 : null), backgroundColor: '#a7f3d0' },
       { label: '영업이익', data: qs2.map((q) => fin(Q(q, 'op')) ? Q(q, 'op') / 100 : null), backgroundColor: '#059669' },
     ] }, options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { ticks: { callback: (x) => nf(x) } } } } });
+    // 최근 4개 분기 합(연환산 아님, 실제 4개 분기 합계). 연속 4개 분기가 다 있을 때만 점을 만든다.
+    const qk = (q) => { const m = /^(\d{4})Q([1-4])$/.exec(q); return m ? +m[1] * 4 + (+m[2] - 1) : null; };
+    const allQ = Object.keys(c.quarterly || {}).filter((q) => qk(q) != null).sort();
+    const byK = {}; allQ.forEach((q) => { byK[qk(q)] = c.quarterly[q]; });
+    const ttm = (q, k) => { const n = qk(q); let s = 0; for (let i = 0; i < 4; i++) { const v = (byK[n - i] || {})[k]; if (!fin(v)) return null; s += v; } return s; };
+    const tq = allQ.filter((q) => fin(ttm(q, 'rev')) && fin(ttm(q, 'op'))).slice(-16);
+    const has = tq.length > 0;
+    $('ttmEmpty').textContent = has ? '' : '연속된 4개 분기 실적이 없어 그릴 수 없어요.';
+    chart('chTTM', { data: { labels: tq, datasets: [
+      { type: 'bar', label: '매출액(4분기 합)', data: tq.map((q) => ttm(q, 'rev') / 100), backgroundColor: '#c4b5fd', yAxisID: 'y' },
+      { type: 'bar', label: '영업이익(4분기 합)', data: tq.map((q) => ttm(q, 'op') / 100), backgroundColor: '#7c3aed', yAxisID: 'y' },
+      { type: 'line', label: '영업이익률(%)', data: tq.map((q) => { const r = ttm(q, 'rev'); return r ? +(ttm(q, 'op') / r * 100).toFixed(1) : null; }), borderColor: '#dc2626', yAxisID: 'y1', tension: .2 },
+    ] }, options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { ticks: { callback: (x) => nf(x) } }, y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: (x) => x + '%' } } } } });
     const p = c.prices || {};
     const pts = (p.months || []).map((mo, i) => [mo, p.close && p.close[i]]).filter((x) => fin(x[1]) && x[1] > 0);
-    chart('chPrice', { type: 'line', data: { labels: pts.map((x) => x[0]), datasets: [{ label: '월말 종가(원)', data: pts.map((x) => x[1]), borderColor: '#0f172a', pointRadius: 0, borderWidth: 1.5 }] },
-      options: { noLabels: true, maintainAspectRatio: false, scales: { y: { type: 'logarithmic', ticks: { callback: (x) => nf(x) } }, x: { ticks: { maxTicksLimit: 12 } } } } });
+    // EPS: 순이익 ÷ 지금 주식수. 월말 주가가 분할·병합을 반영한 수정주가라 같은 주식 기준이 된다.
+    const shN = (S.v && S.v.shares) || c.shares;
+    const labels = pts.map((x) => x[0]); const at = {}; labels.forEach((m, i) => { at[m] = i; });
+    const qEnd = (q) => { const m = /^(\d{4})Q([1-4])$/.exec(q); return m ? m[1] + '-' + String(+m[2] * 3).padStart(2, '0') : null; };
+    const epsQ = labels.map(() => null), epsT = labels.map(() => null);
+    if (shN > 0) allQ.forEach((q) => { const i = at[qEnd(q)]; if (i == null) return;
+      const n = Q(q, 'ni'); if (fin(n)) epsQ[i] = Math.round(n * 1e6 / shN);
+      const t = ttm(q, 'ni'); if (fin(t)) epsT[i] = Math.round(t * 1e6 / shN); });
+    const showT = $('epsT').checked, showQ = $('epsQ').checked, anyEps = epsQ.some(fin) || epsT.some(fin);
+    $('epsNote').textContent = !shN ? '주식수 자료가 없어 EPS를 계산하지 못했어요.' : !anyEps ? '분기 순이익 자료가 없어 EPS를 그리지 못했어요.'
+      : `EPS = 순이익(지배주주) ÷ 지금 주식수 ${nf(shN)}주(${S.v && S.v.shares ? '우리 대시보드 적정가 계산과 같은 주식수' : '공시 주식수'}). 과거 주가가 분할·병합을 반영한 수정주가라 같은 기준으로 맞췄어요. 분기 값은 분기 끝 달에 찍었어요. 오른쪽 눈금(원)이에요.`;
+    const dsets = [{ label: '월말 종가(원)', data: pts.map((x) => x[1]), borderColor: '#0f172a', pointRadius: 0, borderWidth: 1.5, yAxisID: 'y' }];
+    if (showT) dsets.push({ label: '최근 4개 분기 합 EPS(원)', data: epsT, borderColor: '#7c3aed', backgroundColor: '#7c3aed', pointRadius: 2, borderWidth: 2, spanGaps: true, yAxisID: 'y1' });
+    if (showQ) dsets.push({ label: '분기 EPS(원)', data: epsQ, borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointRadius: 2.5, borderWidth: 1, borderDash: [4, 3], spanGaps: true, yAxisID: 'y1' });
+    const useY1 = anyEps && (showT || showQ);
+    chart('chPrice', { type: 'line', data: { labels, datasets: dsets },
+      options: { noLabels: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { type: 'logarithmic', ticks: { callback: (x) => nf(x) } }, x: { ticks: { maxTicksLimit: 12 } },
+        y1: { display: useY1, position: 'right', grid: { drawOnChartArea: true, color: (cx) => cx.tick && cx.tick.value === 0 ? '#64748b' : 'transparent', lineWidth: (cx) => cx.tick && cx.tick.value === 0 ? 1.5 : 0 }, ticks: { callback: (x) => nf(x) } } } } });
   }
 
   function renderVal(price) {
@@ -608,6 +686,7 @@
     try { history.replaceState(null, '', location.search + '#' + t); } catch (e) {}
   }
   function bind() {
+    ['epsT', 'epsQ'].forEach((id) => $(id).addEventListener('change', () => { if (S.c) renderCharts(); }));
     $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) switchTab(b.dataset.tab); });
     $('recent').addEventListener('click', (e) => { const b = e.target.closest('button[data-code]'); if (b) openCode(b.dataset.code); });
     $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); const code = findCode($('searchInput').value); if (code) { $('searchInput').value = ''; openCode(code); } else banner('그 이름이나 코드의 종목을 우리 대시보드 목록에서 찾지 못했어요.', true); });

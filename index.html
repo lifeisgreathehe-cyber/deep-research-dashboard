@@ -66,12 +66,16 @@
       <div class="card"><h2>연간 매출·영업이익(억원)과 영업이익률</h2><div class="chart"><canvas id="chAnnual"></canvas></div></div>
       <div class="card"><h2>분기 매출·영업이익(억원)</h2><div class="chart"><canvas id="chQuarter"></canvas></div></div>
     </div>
-    <div class="card"><h2>월말 주가 (로그 눈금)</h2><div class="chart tall"><canvas id="chPrice"></canvas></div></div>
+    <div class="grid2">
+      <div class="card"><h2>최근 4개 분기 합 매출·영업이익(억원)과 영업이익률</h2><div class="chart"><canvas id="chTTM"></canvas></div><div id="ttmEmpty" class="note"></div><p class="muted" style="font-size:12px;margin:4px 0 0">분기마다 그 분기까지 4개 분기를 더한 값이에요. 빠진 분기가 있으면 그 점은 만들지 않아요.</p></div>
+    </div>
+    <div class="card"><h2>월말 주가 (로그 눈금)</h2><div class="epsbar"><label><input type="checkbox" id="epsT" checked> 최근 4개 분기 합 EPS</label><label><input type="checkbox" id="epsQ" checked> 분기 EPS</label></div><div class="chart tall"><canvas id="chPrice"></canvas></div><div id="epsNote" class="note"></div></div>
     <div class="card">
       <div class="row between"><h2>재무 표 (연결, 억원)</h2>
         <div class="seg" id="finSeg"><button data-f="annual" class="on">연간</button><button data-f="quarter">분기</button><button data-f="cash">현금흐름·순차입</button></div>
       </div>
       <div id="finTable" class="tablewrap"></div>
+      <p id="finTtmNote" class="note"></p>
       <p class="note">순차입금 = 차입금(리스 제외) − 현금 − 단기금융상품. FCF = 영업활동현금흐름 − 유형자산 투자. 공시(DART) 숫자를 우리 대시보드가 매일 모은 그대로 보여 줘요.</p>
     </div>
   </section>
