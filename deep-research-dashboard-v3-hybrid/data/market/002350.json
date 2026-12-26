@@ -2,5 +2,13 @@
   "code": "002350",
   "name": "넥센타이어",
   "market": "KOSPI",
-  "source": "seed"
+  "price": "5,530",
+  "change": "-10",
+  "change_pct": "-0.18",
+  "market_cap": null,
+  "per": null,
+  "pbr": null,
+  "dividend_yield": null,
+  "source": "Naver/KRX snapshot",
+  "updated_at": "2026-12-26T05:15:43.345186Z"
 }

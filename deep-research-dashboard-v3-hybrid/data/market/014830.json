@@ -2,5 +2,13 @@
   "code": "014830",
   "name": "유니드",
   "market": "KOSPI",
-  "source": "seed"
+  "price": "55,900",
+  "change": "0",
+  "change_pct": "0.00",
+  "market_cap": null,
+  "per": null,
+  "pbr": null,
+  "dividend_yield": null,
+  "source": "Naver/KRX snapshot",
+  "updated_at": "2026-12-26T05:15:44.314975Z"
 }

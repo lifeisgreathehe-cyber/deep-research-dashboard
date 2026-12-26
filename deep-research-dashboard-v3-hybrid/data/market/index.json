@@ -1,0 +1,61 @@
+{
+  "updated_at": "2026-12-26T05:15:44.800730Z",
+  "tickers": {
+    "002350": {
+      "code": "002350",
+      "name": "넥센타이어",
+      "market": "KOSPI",
+      "price": "5,530",
+      "change": "-10",
+      "change_pct": "-0.18",
+      "market_cap": null,
+      "per": null,
+      "pbr": null,
+      "dividend_yield": null,
+      "source": "Naver/KRX snapshot",
+      "updated_at": "2026-12-26T05:15:43.345186Z"
+    },
+    "102710": {
+      "code": "102710",
+      "name": "이엔에프테크놀로지",
+      "market": "KOSDAQ",
+      "price": "41,650",
+      "change": "50",
+      "change_pct": "0.12",
+      "market_cap": null,
+      "per": null,
+      "pbr": null,
+      "dividend_yield": null,
+      "source": "Naver/KRX snapshot",
+      "updated_at": "2026-12-26T05:15:43.831201Z"
+    },
+    "014830": {
+      "code": "014830",
+      "name": "유니드",
+      "market": "KOSPI",
+      "price": "55,900",
+      "change": "0",
+      "change_pct": "0.00",
+      "market_cap": null,
+      "per": null,
+      "pbr": null,
+      "dividend_yield": null,
+      "source": "Naver/KRX snapshot",
+      "updated_at": "2026-12-26T05:15:44.314975Z"
+    },
+    "005930": {
+      "code": "005930",
+      "name": "삼성전자",
+      "market": "KOSPI",
+      "price": "183,900",
+      "change": "3,100",
+      "change_pct": "1.71",
+      "market_cap": null,
+      "per": null,
+      "pbr": null,
+      "dividend_yield": null,
+      "source": "Naver/KRX snapshot",
+      "updated_at": "2026-12-26T05:15:44.799832Z"
+    }
+  }
+}
