@@ -35,6 +35,7 @@ jobs:
           KOSIS_API_KEY: ${{ secrets.KOSIS_API_KEY }}
           TARGET_TICKERS: ${{ github.event.inputs.tickers || '002350,102710,014830,005930' }}
         run: |
+          cd deep-research-dashboard-v3-hybrid
           python scripts/sync_kcosmetics.py
           python scripts/collect_market.py
           python scripts/collect_dart.py
