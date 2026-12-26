@@ -2,12 +2,12 @@ name: Update Deep Research Data Pipeline
 
 on:
   schedule:
-    - cron: '0 22 * * 1-5'   # 평일 07:00 KST (22:00 UTC)
-    - cron: '0 1 * * 6'     # 매주 토요일 10:00 KST 매크로·K-뷰티 동기화
+    - cron: '0 22 * * 1-5'
+    - cron: '0 1 * * 6'
   workflow_dispatch:
     inputs:
       tickers:
-        description: '분석 대상 종목코드 (콤마 구분, 예: 002350,102710,014830,005930)'
+        description: '분석 대상 종목코드 (콤마 구분)'
         required: false
         default: '002350,102710,014830,005930'
 
@@ -18,38 +18,28 @@ jobs:
   collect-and-merge:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout deep-research-dashboard
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Install dependencies
-        run: pip install requests
-
-      - name: Run multi-source collectors & kcosmetics sync
+      - run: pip install requests
+      - name: Run collectors
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           KOSIS_API_KEY: ${{ secrets.KOSIS_API_KEY }}
           TARGET_TICKERS: ${{ github.event.inputs.tickers || '002350,102710,014830,005930' }}
         run: |
-          cd deep-research-dashboard-v3-hybrid
+          WORKDIR=$(find . -maxdepth 3 -type d -name "scripts" | head -n 1 | xargs -r dirname)
+          echo "Detected WORKDIR=${WORKDIR:-.}"
+          cd "${WORKDIR:-.}"
           python scripts/sync_kcosmetics.py
           python scripts/collect_market.py
           python scripts/collect_dart.py
           python scripts/collect_macro.py
           python scripts/merge_broker.py
-
-      - name: Commit updated JSON snapshots
+      - name: Commit snapshots
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/
-          if git diff --staged --quiet; then
-            echo "No data changes detected."
-          else
-            git commit -m "chore: update DART, market, macro, broker & kcosmetics snapshots"
-            git push
-          fi
+          git add -A
+          git diff --staged --quiet || (git commit -m "chore: update DART, market, macro & kcosmetics snapshots" && git push)
