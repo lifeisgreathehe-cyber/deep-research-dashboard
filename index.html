@@ -105,15 +105,26 @@
   <section id="p-gemini" class="panel hidden">
     <div class="grid2">
       <div class="card">
-        <h2>① 요청문 복사 → 제미나이 채팅에 붙여넣기</h2>
-        <p class="txt">이 회사의 최신 숫자(실적·시세·가치평가·뉴스 제목)와 답변 양식이 들어간 요청문이에요. 제미나이는 이 숫자를 바꾸지 않고, 사업을 이해할 수 있게 설명하는 정성 분석만 JSON으로 돌려줘요.</p>
-        <div class="row gap"><button id="btnCopyPrompt" class="btn primary">요청문 복사</button><button id="btnShowPrompt" class="btn">요청문 보기</button></div>
+        <h2>① 부별 요청문 복사 → 제미나이 채팅에 붙여넣기</h2>
+        <p class="txt">한 번에 받으면 글이 짧아져서, 보고서를 주제별 6부로 나눠 받아요. 다 합치면 A4 30쪽이 넘는 분량이에요. 요청문에는 공시·시세로 확인된 숫자만 들어가고, 우리 대시보드의 판단은 넣지 않아요.</p>
+        <ol class="txt list steps">
+          <li><a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">제미나이</a>에서 새 채팅을 열고, 고를 수 있으면 가장 좋은 모델(Pro 등)을 골라요.</li>
+          <li>아래 표에서 <b>P1 복사</b>를 눌러 제미나이에 붙여 넣고 보내요.</li>
+          <li>답이 끝나면 답 아래의 <b>복사 아이콘</b>으로 통째로 복사해 오른쪽 칸에 붙여 넣고 <b>적용</b>을 눌러요. 마우스로 긁어 복사하면 표와 제목 표시가 사라질 수 있어요.</li>
+          <li>답이 중간에 끊겼으면 제미나이에 <b>이어서</b>라고 보내고, 이어진 답도 똑같이 붙여 넣어요. 이미 받은 항목은 지워지지 않아요.</li>
+          <li>같은 채팅에서 P2~P6도 차례로 해요. 표에서 부마다 받은 상태를 볼 수 있어요.</li>
+          <li><b>짧음</b>이나 <b>빠짐</b>이 남으면 <b>빠진·짧은 항목 다시 요청 복사</b>를 눌러 같은 방법으로 붙여 넣어요.</li>
+        </ol>
+        <div id="partsTable" class="tablewrap"></div>
+        <div class="row gap wrapgap" style="margin-top:10px"><button id="btnFix" class="btn">빠진·짧은 항목 다시 요청 복사</button><button id="btnShowPrompt" class="btn">마지막 요청문 보기</button></div>
+        <div id="fixNote" class="note" style="margin-top:6px"></div>
+        <div id="copyMsg" class="msg"></div>
         <textarea id="promptBox" class="mono hidden" readonly rows="14"></textarea>
       </div>
       <div class="card">
         <h2>② 제미나이 답변 붙여넣기</h2>
-        <p class="txt">제미나이 답변을 통째로 붙여 넣어도 돼요. 앞뒤 설명이나 ```json 표시는 자동으로 떼어 내요.</p>
-        <textarea id="pasteBox" class="mono" rows="10" placeholder='{"schema":"dr-qual-1","ticker":"005930", ...}'></textarea>
+        <p class="txt">제미나이 답변을 통째로 붙여 넣으면 돼요. 한 부씩 붙여 넣을 때마다 이미 받은 부와 합쳐져요. 예전 형식(JSON 하나)도 그대로 받아요.</p>
+        <textarea id="pasteBox" class="mono" rows="10" placeholder="@@DRQ2 종목=005930 부=P1&#10;@@섹션 one_page 한 장 요약&#10;…"></textarea>
         <div class="row gap wrapgap">
           <button id="btnApply" class="btn green">적용</button>
           <label class="btn">파일 불러오기<input id="fileIn" type="file" accept=".json,application/json" hidden></label>
@@ -121,6 +132,7 @@
           <button id="btnClear" class="btn danger">이 브라우저에서 지우기</button>
         </div>
         <div id="pasteMsg" class="msg"></div>
+        <div id="storeNote" class="note" style="margin-top:6px"></div>
       </div>
     </div>
     <div class="grid2">
@@ -138,7 +150,7 @@
         <p class="txt">채팅 대신 이 화면에서 바로 요청할 수도 있어요. 키는 Google(generativelanguage.googleapis.com)로만 보내고, 기본으로는 이 탭을 닫으면 잊어요.</p>
         <input id="gemKey" type="password" class="inp" placeholder="Gemini API 키 (AIza…)" autocomplete="off">
         <label class="chk"><input id="gemRemember" type="checkbox"> 이 브라우저에 기억하기 <span class="muted">(같은 github.io 주소의 다른 페이지도 읽을 수 있어 권하지 않아요)</span></label>
-        <div class="row gap"><button id="btnGemRun" class="btn primary">제미나이로 정성 분석 만들기</button><button id="btnGemForget" class="btn danger">키 지우기</button></div>
+        <div class="row gap"><button id="btnGemRun" class="btn primary">제미나이로 6부 분석 만들기</button><button id="btnGemForget" class="btn danger">키 지우기</button></div>
         <div id="gemMsg" class="msg"></div>
       </div>
     </div>
@@ -157,6 +169,7 @@
 </main>
 <footer class="wrap foot muted">개인 리서치용 화면이에요. 투자 판단 전에 공시 원문을 꼭 함께 확인하세요.</footer>
 <script src="vendor/chart.umd.min.js"></script>
+<script src="parts.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

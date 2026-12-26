@@ -20,6 +20,7 @@
   const LS = 'drd:';                       // 이 화면의 저장값 이름 앞머리(우리 대시보드 저장값과 겹치지 않게)
   const DEFAULT_CODES = ['002350', '102710', '014830', '005930'];
   const SCHEMA = 'dr-qual-1';
+  const SCHEMA2 = 'dr-qual-2';            // 6부 나눠 받기(섹션별 긴 글)
 
   // ---------- 작은 도구 ----------
   const $ = (id) => document.getElementById(id);
@@ -147,7 +148,7 @@
   const LIST_FIELDS = [['catalysts', '투자 포인트'], ['risks', '핵심 리스크'], ['signals', '확인할 신호(매수·매도)']];
   const LIST_FIELDS2 = [['evidence', '판단의 근거'], ['counter_evidence', '반대 근거'], ['moat_strong', '경쟁사가 쉽게 따라올 수 없는 점'], ['moat_weak', '약해지고 있는 점'], ['drivers', '1~3년 실적을 좌우할 변수'], ['wrong_if', '이 판단이 틀릴 수 있는 경우'], ['unverified', '확인 못 한 내용']];
   const NUM_KEYS = /^(price|per|pbr|roe|eps|bps|revenue|sales|op|ni|mcap|market_cap|net_cash|debt|financials|quant|numbers|fair_value|target_price)$/i;
-  const KNOWN = new Set(['schema', 'ticker', 'code', 'name', 'asof', 'saved_at', 'model', 'scenarios', 'gurus', 'sources', 'product_table', 'earnings_change', 'confidence'].concat(TEXT_FIELDS.map((x) => x[0]), LIST_FIELDS.map((x) => x[0]), LIST_FIELDS2.map((x) => x[0])));
+  const KNOWN = new Set(['schema', 'ticker', 'code', 'name', 'asof', 'saved_at', 'model', 'sections', 'part', 'parts', '_warn', 'scenarios', 'gurus', 'sources', 'product_table', 'earnings_change', 'confidence'].concat(TEXT_FIELDS.map((x) => x[0]), LIST_FIELDS.map((x) => x[0]), LIST_FIELDS2.map((x) => x[0])));
 
   // 문자열 안의 실제 줄바꿈·탭을 \n·\t로 바꾼다(긴 설명을 엔터로 끊어 보낸 답 살리기)
   function repairStrings(s) {
@@ -191,7 +192,8 @@
   function num(x) { if (fin(x)) return x; if (typeof x === 'string') { const n = parseFloat(x.replace(/[,원%\s]/g, '')); return isFinite(n) ? n : null; } return null; }
 
   function normalize(raw, code) {
-    const r = typeof raw === 'string' ? extractJson(raw) : { obj: raw };
+    let r;
+    if (typeof raw === 'string') { const mk = parseMarked(raw); r = mk ? { obj: mk, marked: true } : extractJson(raw); } else r = { obj: raw };
     if (r.err) return { error: r.err };
     let o = r.obj;
     if (Array.isArray(o)) o = o[0];
@@ -200,6 +202,27 @@
     const tk = str(o.ticker || o.code).replace(/^A/, '');
     if (tk && code && tk !== code) return { error: `이 분석은 종목코드 ${tk} 것이에요. 지금 화면은 ${code}예요. 위에서 ${tk} 회사를 연 뒤 다시 적용해 주세요.` };
     const d = { schema: SCHEMA, ticker: code || tk, name: str(o.name, 100), asof: str(o.asof, 20), model: str(o.model, 60) };
+    if (r.marked && !tk) warn.push('첫 줄(@@DRQ2 종목=…)이 없어 지금 화면의 회사 분석으로 적용했어요.');
+    if (Array.isArray(o._warn)) warn.push(...o._warn);
+    if (o.sections && typeof o.sections === 'object') {
+      const arr = Array.isArray(o.sections) ? o.sections : Object.entries(o.sections).map(([id, x]) => Object.assign({ id }, x && typeof x === 'object' ? x : { body: x }));
+      const secs = {}; const unk = [];
+      for (const x of arr) {
+        if (!x || typeof x !== 'object') continue;
+        let id = str(x.id, 60).toLowerCase();
+        if (!SEC[id]) { const f = Object.values(SEC).find((y) => y.title === str(x.title, 200)); if (f) id = f.id; }
+        if (!SEC[id]) { unk.push(id || str(x.title, 40)); continue; }
+        const body = str(x.body || x.text || x.content, 80000); const na = str(x.na_reason || x.na, 2000);
+        if (body || na) secs[id] = { title: str(x.title, 200) || SEC[id].title, body, na_reason: body ? '' : na, at: str(x.at, 30) };
+      }
+      if (unk.length) warn.push(`요청한 항목 목록에 없는 항목(${unk.slice(0, 6).join(', ')})은 표시하지 않았어요.`);
+      if (Object.keys(secs).length) {
+        d.schema = SCHEMA2; d.sections = secs;
+        const pp = str(o.part, 10).toUpperCase(); const inParts = [...new Set(Object.keys(secs).map((id) => SEC[id].part))];
+        d.part = /^(P[1-6]|FIX)$/.test(pp) ? pp : (inParts.length === 1 ? inParts[0] : '');
+        if (o.parts && typeof o.parts === 'object') { d.parts = {}; for (const [k, t] of Object.entries(o.parts)) if (/^P[1-6]$/.test(k)) d.parts[k] = str(t, 30); }
+      }
+    }
     for (const [k] of TEXT_FIELDS) { const v = o[k]; const t = Array.isArray(v) ? v.map((i) => str(i)).join('\n') : str(v); if (t) d[k] = t; }
     for (const [k] of LIST_FIELDS.concat(LIST_FIELDS2)) { const l = toList(o[k]); if (l.length) d[k] = l; }
     if (Array.isArray(o.product_table)) {
@@ -233,7 +256,7 @@
     if (o.sources) d.sources = (Array.isArray(o.sources) ? o.sources : [o.sources]).slice(0, 40).map((s) => typeof s === 'string' ? { title: str(s, 300), url: safeUrl(s) } : { title: str(s && (s.title || s.name), 300), url: safeUrl(s && (s.url || s.link)), date: str(s && (s.date || s.published), 30) }).filter((s) => s.title || s.url);
     const nums = Object.keys(o).filter((k) => NUM_KEYS.test(k)); if (nums.length) warn.push(`숫자 칸(${nums.join(', ')})은 쓰지 않았어요. 화면의 숫자는 언제나 공시·시세 자동 숫자예요.`);
     const unknown = Object.keys(o).filter((k) => !KNOWN.has(k) && !NUM_KEYS.test(k)); if (unknown.length) warn.push(`양식에 없는 칸(${unknown.slice(0, 8).join(', ')})은 표시하지 않았어요.`);
-    const hasText = TEXT_FIELDS.some(([k]) => d[k]) || LIST_FIELDS.concat(LIST_FIELDS2).some(([k]) => d[k]) || d.product_table || d.earnings_change;
+    const hasText = d.sections || TEXT_FIELDS.some(([k]) => d[k]) || LIST_FIELDS.concat(LIST_FIELDS2).some(([k]) => d[k]) || d.product_table || d.earnings_change;
     if (!hasText) return { error: '분석 글이 하나도 없어요. summary, business, moat 같은 칸에 글이 들어 있어야 해요. 요청문의 양식대로 다시 받아 주세요.' };
     if (/<\s*(script|iframe|img|svg|on\w+=)/i.test(JSON.stringify(o))) warn.push('글 안에 HTML 태그가 있었어요. 실행하지 않고 글자로만 보여 줘요.');
     return { data: d, warnings: warn };
@@ -265,7 +288,7 @@
     ];
     $('kpis').innerHTML = k.map(([a, b, s]) => `<div class="kpi"><div class="k">${esc(a)}</div><div class="v">${esc(b)}</div><div class="s">${esc(s)}</div></div>`).join('');
 
-    renderOverview(); renderFin('annual'); renderCharts(); renderVal(price); renderQual(); renderGurus(); renderSources(pTime);
+    renderOverview(); renderFin('annual'); renderCharts(); renderVal(price); renderQual(); renderParts(); renderGurus(); renderSources(pTime);
     if (!v) banner('이 회사는 업종 가치평가 자료(시세·PER·시나리오)가 아직 없어요. 공시 실적과 뉴스는 아래에서 볼 수 있어요.');
   }
 
@@ -276,9 +299,11 @@
     const mAsof = c.manual && c.manual.asof ? ` (${c.manual.asof} 작성, 이후 숫자는 위 자동 숫자가 맞아요)` : '';
     const ours = (t, from) => t ? `<div class="item"><div class="t">우리 대시보드 판단 <span class="badge blue">기존 대시보드</span></div>${para(t)}<div class="src">출처: ${esc(from)}</div></div>` : '';
     const gem = (t) => t ? `<div class="item"><div class="t">제미나이 분석 <span class="badge amber">제미나이</span></div>${para(t)}</div>` : '';
-    $('ovBiz').innerHTML = gem(q.summary || q.business) + (ours(cover.overview, '우리 대시보드 리포트 원고' + mAsof) || ours(deep.products, '우리 대시보드 업종 심층 원고') || '<p class="muted">아직 원고가 없어요. 6번 탭에서 제미나이 분석을 붙여 넣으면 여기에 나와요.</p>');
-    $('ovOutlook').innerHTML = gem(q.outlook) + (ours(cover.outlook, '우리 대시보드 리포트 원고' + mAsof) || (q.outlook ? '' : '<p class="muted">전망 원고가 없어요.</p>'));
-    $('ovOpinion').innerHTML = gem(q.opinion) + (ours(cover.opinion, '우리 대시보드 리포트 원고' + mAsof) || (q.opinion ? '' : '<p class="muted">투자 판단 원고가 없어요.</p>'));
+    const sec = (id, n) => q.sections && q.sections[id] && q.sections[id].body ? plain(q.sections[id].body, n) : '';
+    $('ovBiz').innerHTML = gem(q.summary || sec('one_page', 700) || q.business) + (ours(cover.overview, '우리 대시보드 리포트 원고' + mAsof) || ours(deep.products, '우리 대시보드 업종 심층 원고') || '<p class="muted">아직 원고가 없어요. 6번 탭에서 제미나이 분석을 붙여 넣으면 여기에 나와요.</p>');
+    const gOut = q.outlook || sec('outlook_factors', 700), gOp = q.opinion || sec('conclusion', 700);
+    $('ovOutlook').innerHTML = gem(gOut) + (ours(cover.outlook, '우리 대시보드 리포트 원고' + mAsof) || (gOut ? '' : '<p class="muted">전망 원고가 없어요.</p>'));
+    $('ovOpinion').innerHTML = gem(gOp) + (ours(cover.opinion, '우리 대시보드 리포트 원고' + mAsof) || (gOp ? '' : '<p class="muted">투자 판단 원고가 없어요.</p>'));
 
     const h = c.holders;
     $('ovHolders').innerHTML = h && h.list && h.list.length
@@ -493,29 +518,74 @@
 
   function renderQual() {
     const q = S.qual;
-    if (!q) { $('qualHead').innerHTML = '아직 붙여 넣은 제미나이 분석이 없어요. <b>6. 제미나이 연결</b> 탭에서 요청문을 복사해 제미나이에 붙여 넣고, 답을 다시 붙여 넣어 주세요.'; $('qualBody').innerHTML = ''; return; }
+    if (!q) { $('qualHead').innerHTML = '아직 붙여 넣은 제미나이 분석이 없어요. <b>6. 제미나이 연결</b> 탭에서 부별 요청문을 복사해 제미나이에 붙여 넣고, 답을 다시 붙여 넣어 주세요.'; $('qualBody').innerHTML = ''; return; }
     $('qualHead').innerHTML = `<span class="badge amber">제미나이 분석</span> ${esc(S.qualSrc)}${q.asof ? ' · 작성 기준일 ' + esc(q.asof) : ''}${q.model ? ' · ' + esc(q.model) : ''}`;
-    let h = '';
-    const card = (label, inner) => `<div class="card"><h2>${esc(label)}</h2>${inner}</div>`;
+    const card = (label, inner, id) => `<div class="card"${id ? ` id="${id}"` : ''}><h2>${esc(label)}</h2>${inner}</div>`;
     const ul = (l) => `<ul class="txt list">${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    const B = {
+      product_table: () => q.product_table ? card('주요 제품별 쓰임새·만드는 방식·비중·고객·경쟁사', `<div class="tablewrap"><table><thead><tr><th>제품</th><th class="l">쓰임새</th><th class="l">만드는 방식</th><th>매출 비중</th><th class="l">주요 고객</th><th class="l">경쟁사</th></tr></thead><tbody>${q.product_table.map((r) => `<tr><td class="l"><b>${esc(r.product)}</b></td><td class="l">${esc(r.use)}</td><td class="l">${esc(r.how_made)}</td><td>${esc(r.share)}</td><td class="l">${esc(r.customers)}</td><td class="l">${esc(r.competitors)}</td></tr>`).join('')}</tbody></table></div>`) : '',
+      earnings_change: () => { const ec = q.earnings_change; if (!ec) return ''; const vb = /구조/.test(ec.verdict) && /일시/.test(ec.verdict) ? 'gray' : /구조/.test(ec.verdict) ? 'red' : /일시/.test(ec.verdict) ? 'blue' : 'gray';
+        return card('최근 실적이 변한 이유' + (ec.period ? ' (' + ec.period + ')' : ''), `<div class="grid3">${[['판매량', ec.volume], ['가격', ec.price], ['원가', ec.cost]].map(([a, b]) => `<div class="item"><div class="t">${a}</div><div class="txt">${para(b || '–')}</div></div>`).join('')}</div>${ec.verdict || ec.reason ? `<div class="item"><div class="t">판단 ${ec.verdict ? `<span class="badge ${vb}">${esc(ec.verdict)}</span>` : ''}</div><div class="txt">${para(ec.reason)}</div></div>` : ''}`); },
+      moat: () => q.moat_strong || q.moat_weak ? `<div class="grid2">${card('경쟁사가 쉽게 따라올 수 없는 점', q.moat_strong ? ul(q.moat_strong) : '<p class="muted">–</p>')}${card('약해지고 있는 점', q.moat_weak ? ul(q.moat_weak) : '<p class="muted">–</p>')}</div>` : '',
+      drivers: () => q.drivers || q.wrong_if ? `<div class="grid2">${card('1~3년 실적을 좌우할 변수', q.drivers ? ul(q.drivers) : '<p class="muted">–</p>')}${card('이 판단이 틀릴 수 있는 경우', q.wrong_if ? ul(q.wrong_if) : '<p class="muted">–</p>')}</div>` : '',
+      confidence: () => q.confidence ? card('판단의 확신 정도', `<div class="txt"><span class="badge ${/높/.test(q.confidence.level) ? 'green' : /낮/.test(q.confidence.level) ? 'red' : 'amber'}">${esc(q.confidence.level || '–')}</span>${para(q.confidence.reason)}</div>`) : '',
+      evidence: () => q.evidence || q.counter_evidence ? `<div class="grid2">${card('판단의 근거', q.evidence ? ul(q.evidence) : '<p class="muted">–</p>')}${card('반대 근거', q.counter_evidence ? ul(q.counter_evidence) : '<p class="muted">–</p>')}</div>` : '',
+      lists: () => { const l = LIST_FIELDS.filter(([k]) => q[k]); return l.length ? `<div class="grid3">${l.map(([k, label]) => card(label, ul(q[k]))).join('')}</div>` : ''; },
+      unverified: () => q.unverified ? card('확인 못 한 내용', ul(q.unverified)) : '',
+      sources: () => q.sources && q.sources.length ? card(`제미나이가 밝힌 출처 (${q.sources.length}개)`, `<ul class="txt list">${q.sources.map((x) => `<li>${x.date ? `<span class="muted">${esc(x.date)}</span> ` : ''}${link(x.url, x.title || x.url)}</li>`).join('')}</ul>`) : '',
+    };
+    let h = '';
+    if (q.sections) {
+      const PX = { P1: ['product_table', 'earnings_change'], P2: ['moat'], P5: ['drivers'], P6: ['evidence', 'confidence', 'lists', 'unverified'] };
+      const chars = Object.values(q.sections).reduce((a, x) => a + (x.body || '').length, 0);
+      // 목차(탭이 주소 # 를 쓰므로 링크 대신 버튼으로 이동)
+      h += `<div class="card toc"><h2>목차 <span class="muted">· 글 ${nf(chars)}자 (A4 약 ${nf(Math.max(1, Math.round(chars / 1800)))}쪽)</span></h2><div class="tocgrid">${PARTS.map((p) => `<div><div class="tp">${esc(p.id)}. ${esc(p.title)}</div>${p.sections.map((x) => { const st = secStatus(q, x.id).st; return `<button class="tocb ${st}" data-sec="${esc(x.id)}">${esc(x.title)}${st === 'missing' ? ' (아직 없음)' : st === 'short' ? ' (짧음)' : st === 'na' ? ' (해당 없음)' : ''}</button>`; }).join('')}</div>`).join('')}</div></div>`;
+      if (q.summary) h += card('한 줄 요약', `<div class="txt">${para(q.summary)}</div>`);
+      for (const p of PARTS) {
+        const got = p.sections.filter((x) => q.sections[x.id]);
+        if (got.length) {
+          h += `<div class="card part"><div class="parthead">${esc(p.id)}. ${esc(p.title)}${q.parts && q.parts[p.id] ? ` <span class="muted">받은 시각 ${esc(q.parts[p.id].slice(0, 16).replace('T', ' '))}</span>` : ''}</div>`;
+          for (const x of got) {
+            const sx = q.sections[x.id]; const st = secStatus(q, x.id);
+            h += `<section class="sec" id="sec-${esc(x.id)}"><h3>${esc(x.title)} ${st.st === 'short' ? `<span class="badge red">짧음 ${nf(st.len)}/${nf(x.min)}자</span>` : ''}${st.st === 'na' ? '<span class="badge gray">해당 없음</span>' : ''}</h3>${st.st === 'na' ? `<p class="muted">${esc(sx.na_reason)}</p>` : `<div class="md">${md(sx.body)}</div>`}</section>`;
+          }
+          h += '</div>';
+        }
+        (PX[p.id] || []).forEach((k) => { h += B[k](); });
+      }
+    }
+    // 예전 형식(한 번에 받은 JSON) 글 칸
     const T = (k) => q[k] ? card(TEXT_FIELDS.find((x) => x[0] === k)[1], `<div class="txt">${para(q[k])}</div>`) : '';
-    h += T('summary') + T('business');
-    if (q.product_table) h += card('주요 제품별 쓰임새·만드는 방식·비중·고객·경쟁사', `<div class="tablewrap"><table><thead><tr><th>제품</th><th class="l">쓰임새</th><th class="l">만드는 방식</th><th>매출 비중</th><th class="l">주요 고객</th><th class="l">경쟁사</th></tr></thead><tbody>${q.product_table.map((r) => `<tr><td class="l"><b>${esc(r.product)}</b></td><td class="l">${esc(r.use)}</td><td class="l">${esc(r.how_made)}</td><td>${esc(r.share)}</td><td class="l">${esc(r.customers)}</td><td class="l">${esc(r.competitors)}</td></tr>`).join('')}</tbody></table></div>`);
-    h += T('products') + T('industry');
-    const ec = q.earnings_change;
-    if (ec) { const vb = /구조/.test(ec.verdict) && /일시/.test(ec.verdict) ? 'gray' : /구조/.test(ec.verdict) ? 'red' : /일시/.test(ec.verdict) ? 'blue' : 'gray';
-      h += card('최근 실적이 변한 이유' + (ec.period ? ' (' + ec.period + ')' : ''), `<div class="grid3">${[['판매량', ec.volume], ['가격', ec.price], ['원가', ec.cost]].map(([a, b]) => `<div class="item"><div class="t">${a}</div><div class="txt">${para(b || '–')}</div></div>`).join('')}</div>${ec.verdict || ec.reason ? `<div class="item"><div class="t">판단 ${ec.verdict ? `<span class="badge ${vb}">${esc(ec.verdict)}</span>` : ''}</div><div class="txt">${para(ec.reason)}</div></div>` : ''}`); }
-    if (q.moat_strong || q.moat_weak) h += `<div class="grid2">${card('경쟁사가 쉽게 따라올 수 없는 점', q.moat_strong ? ul(q.moat_strong) : '<p class="muted">–</p>')}${card('약해지고 있는 점', q.moat_weak ? ul(q.moat_weak) : '<p class="muted">–</p>')}</div>`;
-    for (const k of ['moat', 'fisher', 'lynch', 'management', 'outlook']) h += T(k);
-    if (q.drivers || q.wrong_if) h += `<div class="grid2">${card('1~3년 실적을 좌우할 변수', q.drivers ? ul(q.drivers) : '<p class="muted">–</p>')}${card('이 판단이 틀릴 수 있는 경우', q.wrong_if ? ul(q.wrong_if) : '<p class="muted">–</p>')}</div>`;
-    if (q.confidence) h += card('판단의 확신 정도', `<div class="txt"><span class="badge ${/높/.test(q.confidence.level) ? 'green' : /낮/.test(q.confidence.level) ? 'red' : 'amber'}">${esc(q.confidence.level || '–')}</span>${para(q.confidence.reason)}</div>`);
-    h += T('opinion');
-    if (q.evidence || q.counter_evidence) h += `<div class="grid2">${card('판단의 근거', q.evidence ? ul(q.evidence) : '<p class="muted">–</p>')}${card('반대 근거', q.counter_evidence ? ul(q.counter_evidence) : '<p class="muted">–</p>')}</div>`;
-    const lists = LIST_FIELDS.filter(([k]) => q[k]);
-    if (lists.length) h += `<div class="grid3">${lists.map(([k, label]) => `<div class="card"><h2>${esc(label)}</h2><ul class="txt list">${q[k].map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`;
-    if (q.unverified) h += card('확인 못 한 내용', ul(q.unverified));
-    if (q.sources && q.sources.length) h += `<div class="card"><h2>제미나이가 밝힌 출처</h2><ul class="txt list">${q.sources.map((s) => `<li>${s.date ? `<span class="muted">${esc(s.date)}</span> ` : ''}${link(s.url, s.title || s.url)}</li>`).join('')}</ul></div>`;
+    const legacy = TEXT_FIELDS.filter(([k]) => k !== 'summary').map(([k]) => T(k)).join('');
+    if (!q.sections) {
+      h += T('summary') + T('business') + B.product_table() + T('products') + T('industry') + B.earnings_change() + B.moat();
+      for (const k of ['moat', 'fisher', 'lynch', 'management', 'outlook']) h += T(k);
+      h += B.drivers() + B.confidence() + T('opinion') + B.evidence() + B.lists() + B.unverified();
+    } else if (legacy) h += `<div class="card"><h2>예전 형식으로 받은 분석</h2><p class="note">6부 나눠 받기 전에 붙여 넣은 글이에요.</p></div>` + legacy;
+    h += B.sources();
     $('qualBody').innerHTML = h;
+  }
+
+  // 6번 탭: 부별 요청문 표와 받은 상태
+  function renderParts() {
+    const q = S.qual && S.qual.sections ? S.qual : null;
+    const ps = partStatus(q);
+    const cell = (n, cls, t) => n ? `<span class="badge ${cls}">${t} ${n}</span> ` : '';
+    $('partsTable').innerHTML = `<table><thead><tr><th>부</th><th class="l">다루는 내용</th><th>항목</th><th class="l">받은 상태</th><th></th></tr></thead><tbody>${ps.map((r) => {
+      const p = PARTS.find((x) => x.id === r.id); const total = p.sections.length; const min = p.sections.reduce((a, x) => a + x.min, 0);
+      const state = !q || r.missing === total ? '<span class="muted">아직 안 받음</span>' : cell(r.ok, 'green', '완료') + cell(r.short, 'red', '짧음') + cell(r.missing, 'amber', '빠짐') + cell(r.na, 'gray', '해당 없음') + (r.at ? `<span class="muted">${esc(r.at.slice(5, 16).replace('T', ' '))}</span>` : '');
+      return `<tr><td><b>${esc(r.id)}</b></td><td class="l">${esc(p.title)}${p.id === 'P1' ? ' <span class="badge amber">가장 중요</span>' : ''}<div class="muted">최소 ${nf(min)}자 · ${esc(p.sections.map((x) => x.title).join(', '))}</div></td><td>${total}</td><td class="l">${state}</td><td><button class="btn primary sm" data-copy="${esc(r.id)}">${esc(r.id)} 복사</button></td></tr>`;
+    }).join('')}</tbody></table>`;
+    const weak = weakIds(q);
+    const got = q ? Object.keys(q.sections).length : 0;
+    $('btnFix').disabled = !q || !weak.length;
+    $('fixNote').textContent = !q ? '아직 받은 부가 없어요. P1부터 시작해 주세요.' : weak.length ? `짧거나 빠진 항목 ${weak.length}개: ${weak.slice(0, 8).map((id) => SEC[id].title).join(', ')}${weak.length > 8 ? ` 외 ${weak.length - 8}개(한 번에 8개씩 요청해요)` : ''}` : `받은 항목 ${got}개 모두 최소 분량을 넘었어요.`;
+    $('storeNote').textContent = `이 브라우저에 저장한 분석 크기: 약 ${nf(storageKB())}KB (브라우저 한도는 보통 5,000KB). 다른 기기에서 보려면 '파일로 내려받기' 후 저장소에 올려 주세요.`;
+  }
+  async function copyPrompt(text, btn, label) {
+    $('promptBox').value = text;
+    try { await navigator.clipboard.writeText(text); if (btn) { btn.textContent = '복사했어요 ✓'; setTimeout(() => { btn.textContent = label; }, 2000); } msg('copyMsg', `요청문(${nf(text.length)}자)을 복사했어요. 제미나이 채팅에 붙여 넣고 보내 주세요.`, 'ok'); }
+    catch (e) { $('promptBox').classList.remove('hidden'); $('promptBox').select(); msg('copyMsg', '자동 복사가 막혀 있어요. 아래 칸의 글을 Ctrl+C로 복사해 주세요.', 'warn'); }
   }
 
   function renderGurus() {
@@ -548,85 +618,252 @@
       <p class="note">공시 원문: ${c.dart_sections && c.dart_sections.url ? link(c.dart_sections.url, c.dart_sections.report_nm) : '–'} · ${link('https://lifeisgreathehe-cyber.github.io/kcosmetics-dashboard/' + (S.ind && S.ind !== 'cosmetics' ? S.ind + '/' : '') + '?co=' + c.code, '우리 대시보드에서 이 회사 보기')}</p>`;
   }
 
-  // ---------- 제미나이 요청문 ----------
-  function buildPrompt() {
-    const c = S.c, v = S.v; if (!c) return '';
-    const ys = Object.keys(c.annual || {}).sort().slice(-6);
-    const A = (y, k) => (c.annual[y] || {})[k];
-    const qs2 = Object.keys(c.quarterly || {}).sort().slice(-4);
-    const Q = (q, k) => (c.quarterly[q] || {})[k];
+  // ---------- 제미나이 요청문 (6부 나눠 받기) ----------
+  // 한 번에 JSON 하나로 받으면 짧아져서, 주제별 6부로 나눠 받는다(parts.js). 긴 글은 JSON 대신 표식(@@섹션) 사이의 마크다운으로 받는다.
+  // 요청문에는 확인된 사실(실적·재무·시세·지분·배당·뉴스 제목)만 넣는다.
+  // 우리 대시보드의 판단(시나리오·적정가·기대수익률·거장 점수·사이클 위치·업종 분류·비교 회사·원고·뉴스 해석)은 넣지 않는다.
+  const PARTS = window.DR_PARTS || [];
+  const SEC = {}; PARTS.forEach((p) => p.sections.forEach((s, i) => { SEC[s.id] = Object.assign({ part: p.id, order: i }, s); }));
+  const SHORT = 0.6; // 최소 분량의 60%보다 짧으면 '짧음'
+  const EXTRA_FMT = {
+    summary: '"summary": "회사와 지금 상황을 두세 문장으로"',
+    product_table: '"product_table": [{"product": "제품 이름", "use": "어디에 쓰이는지", "how_made": "어떻게 만드는지", "share": "매출 비중(출처 연도)", "customers": "주요 고객", "competitors": "경쟁사"}]',
+    earnings_change: '"earnings_change": {"period": "비교 기간", "volume": "판매량 변화와 이유", "price": "가격 변화와 이유", "cost": "원가 변화와 이유", "verdict": "일시적 / 구조적 / 섞여 있음", "reason": "판단 근거"}',
+    moat_strong: '"moat_strong": ["경쟁사가 쉽게 따라올 수 없는 점과 근거"]', moat_weak: '"moat_weak": ["약해지고 있는 점과 근거"]',
+    drivers: '"drivers": ["1~3년 실적을 좌우할 변수"]', wrong_if: '"wrong_if": ["이 판단이 틀릴 수 있는 경우"]',
+    scenarios: '"scenarios": [{"label": "비관", "prob": 30, "price": 0, "note": "가정"}, {"label": "기준", "prob": 50, "price": 0, "note": ""}, {"label": "낙관", "prob": 20, "price": 0, "note": ""}]',
+    gurus: '"gurus": {"buffett": {"score": 3, "reason": "1~5점과 이유"}, "fisher": {"score": 3, "reason": ""}, "lynch": {"score": 3, "reason": ""}}',
+    evidence: '"evidence": ["투자 판단의 핵심 근거(출처, 날짜)"]', counter_evidence: '"counter_evidence": ["반대 근거(출처, 날짜)"]',
+    confidence: '"confidence": {"level": "높음 / 중간 / 낮음", "reason": "이유"}', signals: '"signals": ["비중을 늘리거나 줄일 확인 신호"]', unverified: '"unverified": ["확인 못 한 내용"]',
+  };
+
+  function factsBlock() {
+    const c = S.c, v = S.v; const L = [];
     const price = v && fin(v.price) ? v.price : c.price;
+    const shN = (v && v.shares) || c.shares;
+    L.push('## 확정 숫자 (공시·시세에서 자동으로 모은 값, 단위 억원)');
+    L.push(`- 현재가 ${won(price)} (${(v && v.price_date) || c.price_time || ''}), 시가총액 ${big(v && v.mcap_eff || c.mcap)}${shN ? ', 주식수 ' + nf(shN) + '주' : ''}`);
+    if (v) L.push(`- PER ${fin(v.per) ? nf(v.per, 1) + '배' : '–'}, PBR ${fin(v.pbr) ? nf(v.pbr, 2) + '배' : '–'}, ROE ${pct(v.roe)}, 순현금 ${big(v.net_cash)}${v.metrics && fin(v.metrics.div_yield) ? ', 배당수익률 ' + pct(v.metrics.div_yield, 2) : ''}`);
+    const ys = Object.keys(c.annual || {}).sort().slice(-10);
+    const A = (y, k) => (c.annual[y] || {})[k];
+    if (ys.length) {
+      const nd = (y) => fin(A(y, 'debt')) ? A(y, 'debt') - (A(y, 'cash') || 0) - (A(y, 'st_fin') || 0) : null;
+      const fcf = (y) => fin(A(y, 'ocf')) && fin(A(y, 'capex')) ? A(y, 'ocf') - Math.abs(A(y, 'capex')) : null;
+      const r = (n, d) => (y) => fin(A(y, n)) && A(y, d) ? pct(A(y, n) / A(y, d) * 100) : '–';
+      const dv = c.dividends || {};
+      const rows = [['매출액', (y) => eok(A(y, 'rev'))], ['매출총이익', (y) => eok(A(y, 'gp'))], ['매출총이익률', r('gp', 'rev')], ['판매관리비', (y) => eok(A(y, 'sga'))],
+        ['영업이익', (y) => eok(A(y, 'op'))], ['영업이익률', r('op', 'rev')], ['순이익(지배)', (y) => eok(A(y, 'ni'))], ['자본(지배)', (y) => eok(A(y, 'equity_parent'))],
+        ['ROE', (y) => fin(A(y, 'ni')) && A(y, 'equity_parent') > 0 ? pct(A(y, 'ni') / A(y, 'equity_parent') * 100) : '–'],
+        ['차입금(리스 제외)', (y) => eok(A(y, 'debt'))], ['현금+단기금융', (y) => eok(fin(A(y, 'cash')) ? A(y, 'cash') + (A(y, 'st_fin') || 0) : null)], ['순차입금', (y) => eok(nd(y))],
+        ['영업활동현금흐름', (y) => eok(A(y, 'ocf'))], ['설비투자', (y) => eok(fin(A(y, 'capex')) ? Math.abs(A(y, 'capex')) : null)], ['잉여현금흐름', (y) => eok(fcf(y))],
+        ['매출채권', (y) => eok(A(y, 'ar'))], ['재고자산', (y) => eok(A(y, 'inv'))], ['매입채무', (y) => eok(A(y, 'ap'))],
+        ['주당 배당(원)', (y) => dv[y] && fin(dv[y].dps) ? nf(dv[y].dps) : '–'], ['배당성향', (y) => dv[y] ? pct(dv[y].payout) : '–']];
+      L.push('', '### 연간 실적·재무 (연결)', '| 항목 | ' + ys.join(' | ') + ' |', '|---|' + ys.map(() => '---:').join('|') + '|');
+      rows.forEach(([n, f]) => { const cells = ys.map(f); if (cells.some((x) => x !== '–')) L.push(`| ${n} | ${cells.join(' | ')} |`); });
+    }
+    const qs8 = Object.keys(c.quarterly || {}).sort().slice(-8);
+    if (qs8.length) {
+      const Q = (q, k) => (c.quarterly[q] || {})[k];
+      L.push('', '### 분기 실적 (연결)', '| 항목 | ' + qs8.join(' | ') + ' |', '|---|' + qs8.map(() => '---:').join('|') + '|');
+      L.push('| 매출액 | ' + qs8.map((q) => eok(Q(q, 'rev'))).join(' | ') + ' |', '| 매출총이익 | ' + qs8.map((q) => eok(Q(q, 'gp'))).join(' | ') + ' |',
+        '| 영업이익 | ' + qs8.map((q) => eok(Q(q, 'op'))).join(' | ') + ' |', '| 영업이익률 | ' + qs8.map((q) => fin(Q(q, 'op')) && Q(q, 'rev') ? pct(Q(q, 'op') / Q(q, 'rev') * 100) : '–').join(' | ') + ' |',
+        '| 순이익 | ' + qs8.map((q) => eok(Q(q, 'ni'))).join(' | ') + ' |');
+    }
+    const p = c.prices || {}; const dec = {};
+    (p.months || []).forEach((m, i) => { const y = m.slice(0, 4); if (fin(p.close && p.close[i]) && (!dec[y] || m > dec[y][0])) dec[y] = [m, p.close[i]]; });
+    const py = Object.keys(dec).sort().slice(-12);
+    if (py.length) L.push('', '### 연말(또는 최근 달) 종가 (분할·병합 반영 수정주가, 원)', py.map((y) => `${dec[y][0]} ${nf(dec[y][1])}`).join(' / '));
+    if (c.holders && c.holders.list) { L.push('', `### 최대주주 및 특수관계인 (${c.holders.year || ''}년 사업보고서, 합계 ${pct(c.holders.total, 2)})`); c.holders.list.slice(0, 10).forEach((h) => L.push(`- ${h.nm} (${h.rel || ''}) ${pct(h.pct, 2)}`)); }
+    if ((c.major5 || []).length) { L.push('', '### 5% 이상 대량보유 공시'); c.major5.slice(0, 6).forEach((x) => L.push(`- ${x.nm} ${pct(x.pct, 2)} (${x.date || ''})`)); }
+    const ir = (c.ir || []).slice(0, 8);
+    if (ir.length) { L.push('', '### IR 자료 목록 (직접 찾아 읽어 줘)'); ir.forEach((x) => L.push(`- ${x.date || ''} ${x.title || ''}${x.pages ? ' (' + x.pages + '쪽)' : ''}${safeUrl(x.pdf || x.page) ? ' ' + safeUrl(x.pdf || x.page) : ''}`)); }
+    if (c.dart_sections && safeUrl(c.dart_sections.url)) L.push('', `### 최신 공시 원문: ${c.dart_sections.report_nm || '사업보고서'} ${safeUrl(c.dart_sections.url)}`);
+    const news = (c.news || []).slice(0, 15);
+    if (news.length) { L.push('', '### 최근 뉴스 (제목·날짜·언론사만 줬어. 해석은 직접 해 줘)'); news.forEach((n) => L.push(`- ${n.date} ${n.title} (${n.office || ''})`)); }
+    return L;
+  }
+
+  // pid: 'P1'~'P6' 또는 'FIX'. ids: FIX일 때 다시 받을 섹션 id 목록.
+  function buildPartPrompt(pid, ids) {
+    const c = S.c; if (!c) return '';
+    const part = PARTS.find((p) => p.id === pid);
+    const secs = pid === 'FIX' ? ids.map((id) => SEC[id]).filter(Boolean) : part.sections;
+    const extras = pid === 'FIX' ? [] : (part.extra || []);
+    const total = secs.reduce((a, s) => a + s.min, 0);
     const L = [];
-    // 요청문에는 확인된 사실(실적·재무·시세·지분·배당·뉴스 제목)만 넣는다.
-    // 우리 대시보드의 판단(시나리오·적정가·기대수익률·거장 점수·사이클 위치·업종 분류·비교 회사·원고·뉴스 해석)은 넣지 않는다.
-    L.push(`너는 20년 경력의 한국 주식 가치투자 애널리스트야. ${c.name}(종목코드 ${c.code}${c.market ? ', ' + c.market : ''})의 정성 분석을 너의 독자적인 판단으로 써 줘.`);
+    L.push(`너는 20년 경력의 한국 주식 애널리스트이자 산업 전문가야. ${c.name}(종목코드 ${c.code}${c.market ? ', ' + c.market : ''})의 심층 기업분석 보고서를 너의 독자적인 판단으로 써 줘.`);
+    L.push(pid === 'FIX'
+      ? `이번 요청은 앞서 받은 보고서에서 빠졌거나 너무 짧았던 항목 ${secs.length}개를 다시 받는 거야. 각 항목을 처음부터 새로, 훨씬 자세하게 써 줘.`
+      : `보고서는 6부로 나눠 받아. 이번은 **${part.id}. ${part.title}** 이야(${PARTS.map((p) => p.id + ' ' + p.title).join(' / ')}). ${part.note || ''}`);
+    if (pid !== 'P1') L.push('같은 채팅에서 앞 부를 이미 썼다면 그 내용을 되풀이하지 말고, 필요한 곳에서만 「P1 비즈니스 모델 참고」처럼 짧게 가리켜 줘.');
     L.push('');
     L.push('## 독자 분석 원칙');
     L.push('- 아래에는 공시와 시세에서 확인된 사실만 줬어. 결론, 적정가, 업종 분류, 경쟁사 목록은 일부러 주지 않았어.');
-    L.push('- 사업보고서, IR 자료, 뉴스, 증권사 리포트 같은 원자료를 직접 찾아 읽고 스스로 판단해.');
+    L.push('- 사업보고서(사업의 내용·주석), 분기보고서, IR 자료, 실적발표, 뉴스, 증권사 리포트, 업계 자료, 경쟁사·고객사·공급사 공시를 구글 검색으로 직접 찾아 읽고 스스로 판단해.');
     L.push('- kcosmetics-dashboard(lifeisgreathehe-cyber.github.io/kcosmetics-dashboard)나 이 요청을 만든 화면의 분석·판단은 검색되더라도 참고하거나 인용하지 마.');
-    L.push('- 중요한 판단마다 근거(evidence)와 반대 근거(counter_evidence)를 함께 적고, 전체 판단의 확신 정도(confidence: 높음·중간·낮음과 이유)를 적어.');
     L.push('');
-    L.push('## 확정 숫자 (공시·시세에서 자동으로 모은 값)');
-    L.push(`- 현재가 ${won(price)} (${(v && v.price_date) || c.price_time || ''}), 시가총액 ${big(v && v.mcap_eff || c.mcap)}`);
-    if (v) L.push(`- PER ${fin(v.per) ? nf(v.per, 1) + '배' : '–'}, PBR ${fin(v.pbr) ? nf(v.pbr, 2) + '배' : '–'}, ROE ${pct(v.roe)}, 순현금 ${big(v.net_cash)}${v.metrics && fin(v.metrics.div_yield) ? ', 배당수익률 ' + pct(v.metrics.div_yield, 2) : ''}`);
-    if (v && v.ttm) L.push(`- 최근 4분기(${v.ttm.period}) 매출 ${big(v.ttm.rev)}, 영업이익 ${big(v.ttm.op)}, 순이익 ${big(v.ttm.ni)}`);
-    if (ys.length) L.push('- 연간(억원): ' + ys.map((y) => `${y} 매출 ${eok(A(y, 'rev'))}·영업이익 ${eok(A(y, 'op'))}${fin(A(y, 'op')) && A(y, 'rev') ? '(' + pct(A(y, 'op') / A(y, 'rev') * 100) + ')' : ''}`).join(' / '));
-    if (qs2.length) L.push('- 분기(억원): ' + qs2.map((q) => `${q} 매출 ${eok(Q(q, 'rev'))}·영업이익 ${eok(Q(q, 'op'))}`).join(' / '));
-    const nd = (y) => fin(A(y, 'debt')) ? A(y, 'debt') - (A(y, 'cash') || 0) - (A(y, 'st_fin') || 0) : null;
-    if (ys.length) L.push('- 연간 순이익(지배)·순차입금(억원, 음수는 순현금): ' + ys.map((y) => `${y} ${eok(A(y, 'ni'))}·${eok(nd(y))}`).join(' / '));
-    const dv = c.dividends || {}; const dys = Object.keys(dv).sort().slice(-3);
-    if (dys.length) L.push('- 주당 배당: ' + dys.map((y) => `${y} ${won(dv[y].dps)}`).join(', '));
-    if (c.holders && c.holders.list) L.push(`- 최대주주 및 특수관계인 ${pct(c.holders.total, 2)}: ` + c.holders.list.slice(0, 3).map((h) => `${h.nm} ${pct(h.pct, 2)}`).join(', '));
-    const news = (c.news || []).slice(0, 8);
-    if (news.length) { L.push('- 최근 뉴스(제목·날짜·언론사만, 해석은 직접):'); news.forEach((n) => L.push(`  · ${n.date} ${n.title} (${n.office || ''})`)); }
-    if (c.ir && c.ir[0]) L.push(`- 최근 IR 자료: ${c.ir[0].date} ${c.ir[0].title}`);
+    L.push(...factsBlock());
     L.push('');
-    L.push('## 분석 기준 (반드시 지켜 줘)');
-    L.push('1. 이 회사를 처음 보는 사람도 이해하도록, 무엇을 만들어 누구에게 팔고 어떻게 돈을 버는지부터 설명해 줘(business). 피상적이고 의미 없는 숫자나 문장 나열은 하지 마.');
-    L.push('2. 주요 제품마다 쓰임새, 만드는 방식, 매출 비중, 주요 고객과 경쟁사를 적어 줘(product_table, 제품 하나가 한 줄).');
-    L.push('3. 최근 실적이 변한 이유를 판매량, 가격, 원가로 나누고, 일시적인지 구조적인지 판단해 줘(earnings_change. verdict는 "일시적", "구조적", "섞여 있음" 중 하나).');
-    L.push('4. 경쟁사가 쉽게 따라올 수 없는 점(moat_strong)과 약해지고 있는 점(moat_weak)을 근거와 함께 적어 줘.');
-    L.push('5. 앞으로 1~3년 실적을 좌우할 변수(drivers)와, 이 판단이 틀릴 수 있는 경우(wrong_if)를 적어 줘.');
-    L.push('6. 최신 사업보고서, IR 자료, 뉴스를 구글 검색으로 확인하고, 근거 문장 끝 괄호에 출처와 날짜를 적어 줘(예: (3분기 실적발표 자료, 2026-10-29)). 확인한 자료는 sources에 date와 함께 넣어. 확인하지 못한 내용은 지어내지 말고 "확인 못 함"이라고 적고 unverified에도 넣어 줘.');
-    L.push("7. 실적과 주가 숫자(매출·이익·이익률·PER·주가·시가총액 등)는 위 '확정 숫자' 목록의 값만 써 줘. 목록에 없는 실적·주가 숫자는 만들지 마. 점유율·판매량·생산능력 같은 사업 숫자는 6번처럼 출처와 날짜를 달면 써도 돼. scenarios의 price만 예외로 너의 추정이며, 화면에 '제미나이 추정'으로 따로 표시돼.");
-    L.push('- 쉬운 한국어 문장으로, 글 칸은 3~8문장. 칸 이름과 구조(JSON 양식)는 바꾸지 마.');
+    L.push(`## 이번에 쓸 항목 (${secs.length}개, 합계 최소 ${nf(total)}자)`);
+    secs.forEach((s, i) => {
+      L.push(`${i + 1}. [${s.id}] ${s.title} — 최소 ${nf(s.min)}자`);
+      L.push(`   - 다룰 내용: ${s.ask}`);
+      if (s.table) L.push(`   - 꼭 넣을 표: ${s.table}`);
+      if (s.na) L.push('   - 이 회사에 맞지 않는 항목이면 본문 대신 해당 없음 줄에 이유를 적어(아래 형식).');
+    });
     L.push('');
-    L.push('## JSON이 깨지지 않게');
-    L.push('- 글 안에서 줄을 바꿀 때는 엔터 대신 \\n 을 써. 글 안에 큰따옴표(")가 필요하면 작은따옴표(\')나 「 」를 써.');
-    L.push('- 마지막 항목 뒤에는 쉼표를 붙이지 마. 답이 길어 중간에 끊기면 이어 쓰지 말고 JSON 전체를 처음부터 다시 보내.');
+    L.push('## 쓰는 방법 (반드시 지켜 줘)');
+    L.push('- **요약하지 마.** 이건 요약본이 아니라 20~30쪽 이상의 심층 보고서야. 항목마다 위의 최소 글자 수를 반드시 넘겨. 길어지는 것은 전혀 괜찮아.');
+    L.push('- 각 항목 안에서 ### 소제목으로 나누고, 숫자 비교는 마크다운 표(| 칸 | 칸 |)로 정리해. 표 뒤에는 그 표가 뜻하는 바를 문장으로 풀어 줘.');
+    L.push('- 이 회사를 처음 보는 사람도 이해하도록 전문 용어는 쉬운 말로 풀어 줘. 피상적이고 의미 없는 숫자나 문장 나열은 하지 마. 같은 내용을 반복하거나 근거 없는 말로 분량을 채우지 마.');
+    L.push('- 근거 문장 끝 괄호에 출처와 날짜를 적어(예: (2025 사업보고서 II. 사업의 내용, 2026-03-18), (3분기 IR 자료 12쪽, 2026-11-05)). IR 자료는 쪽 번호까지 적어.');
+    L.push('- 확인하지 못한 내용은 지어내지 말고 "확인 못 함"이라고 적어.');
+    L.push("- 숫자 규칙: 이 회사의 과거·현재 실적과 주가(매출·이익·이익률·PER·주가·시가총액 등)는 위 '확정 숫자'만 써. 경쟁사 숫자, 점유율·판매량·생산능력 같은 사업 숫자는 출처와 날짜를 달면 써도 돼. 앞으로의 숫자는 모두 (추정)이라고 표시하고 가정을 적어.");
     L.push('');
-    L.push('## 답변 형식: 아래 JSON 하나만 보내. 앞뒤 설명이나 ``` 표시는 붙이지 마.');
-    L.push(JSON.stringify({
-      schema: SCHEMA, ticker: c.code, name: c.name, asof: new Date().toISOString().slice(0, 10),
-      summary: '한두 문장 요약', business: '무엇을 만들어 누구에게 팔고 어떻게 돈을 버는지(부문별 매출 비중 포함)',
-      product_table: [{ product: '제품 이름', use: '어디에 쓰이는지', how_made: '어떻게 만드는지', share: '매출 비중(예: 45%, 출처 연도)', customers: '주요 고객', competitors: '경쟁사' }],
-      earnings_change: { period: '비교 기간(예: 2026년 1~3분기 vs 전년)', volume: '판매량 변화와 이유', price: '가격 변화와 이유', cost: '원가 변화와 이유', verdict: '일시적 / 구조적 / 섞여 있음', reason: '그렇게 판단한 근거' },
-      industry: '산업 구조·경쟁사·점유율', moat: '경제적 해자 종합(버핏 관점)',
-      moat_strong: ['경쟁사가 쉽게 따라올 수 없는 점과 근거'], moat_weak: ['약해지고 있는 점과 근거'],
-      fisher: '성장 잠재력·R&D·경영진(피셔 관점)', lynch: '어떤 종류의 주식인지·사이클 위치(린치 관점)',
-      management: '지배구조·주주환원', outlook: '1~3년 전망',
-      drivers: ['1~3년 실적을 좌우할 변수'], wrong_if: ['이 판단이 틀릴 수 있는 경우'], opinion: '투자 판단과 이유',
-      evidence: ['투자 판단의 핵심 근거(출처, 날짜)'], counter_evidence: ['그 판단에 반대되는 근거(출처, 날짜)'], confidence: { level: '높음 / 중간 / 낮음', reason: '확신 정도의 이유' },
-      catalysts: ['투자 포인트'], risks: ['핵심 리스크'], signals: ['비중을 늘리거나 줄일 확인 신호'], unverified: ['확인 못 한 내용'],
-      gurus: { buffett: { score: 3, reason: '1~5점 이유' }, fisher: { score: 3, reason: '' }, lynch: { score: 3, reason: '' } },
-      scenarios: [{ label: '비관', prob: 30, price: 0, note: '가정' }, { label: '기준', prob: 50, price: 0, note: '' }, { label: '낙관', prob: 20, price: 0, note: '' }],
-      sources: [{ title: '출처 이름', date: '2026-10-29', url: 'https://…' }],
-    }, null, 1));
+    L.push('## 답변 형식 (JSON이 아니라 아래 표식을 그대로 써 줘)');
+    L.push(`- 첫 줄: @@DRQ2 종목=${c.code} 부=${pid}`);
+    L.push('- 항목마다 새 줄에 @@섹션 항목id 제목 을 쓰고, 그 아래에 본문을 마크다운으로 써(### 소제목, 표, - 목록, **굵게** 사용).');
+    L.push('- 회사에 맞지 않는 항목은 본문 대신 그 아래 한 줄에 @@해당없음 이유 를 써.');
+    if (extras.length) {
+      L.push('- 모든 항목을 다 쓴 뒤 새 줄에 @@데이터 를 쓰고, 그 아래에 다음 칸만 있는 JSON 하나를 써(글 안 큰따옴표는 「 」로, 마지막 쉼표 없이):');
+      L.push('{' + extras.map((k) => EXTRA_FMT[k]).filter(Boolean).concat('"sources": [{"title": "출처 이름", "date": "2026-10-29", "url": "https://…"}]').join(', ') + '}');
+    } else {
+      L.push('- 모든 항목을 다 쓴 뒤 새 줄에 @@데이터 를 쓰고, 그 아래에 확인한 자료 목록 JSON 하나를 써: {"sources": [{"title": "출처 이름", "date": "2026-10-29", "url": "https://…"}]}');
+    }
+    L.push('- 마지막 줄: @@끝');
+    L.push('- 답이 길어서 중간에 끊기면, 내가 "이어서"라고 할게. 그러면 첫 줄 @@DRQ2 종목=' + c.code + ' 부=' + pid + ' 를 다시 쓰고, 아직 다 쓰지 못한 항목부터 @@섹션 줄과 함께 이어서 써(끊긴 항목은 처음부터 다시).');
+    L.push('- 예시:');
+    L.push(`@@DRQ2 종목=${c.code} 부=${pid}`);
+    L.push(`@@섹션 ${secs[0].id} ${secs[0].title}`);
+    L.push('### 소제목');
+    L.push('본문 문단… (출처, 날짜)');
+    L.push('| 구분 | 2024 | 2025 |');
+    L.push('|---|---:|---:|');
+    L.push('| … | … | … |');
+    if (secs[1]) { L.push(`@@섹션 ${secs[1].id} ${secs[1].title}`); L.push('…'); }
+    L.push('@@데이터');
+    L.push('{ … }');
+    L.push('@@끝');
     return L.join('\n');
   }
+
+  // 표식(@@섹션) 형식 답 → 객체 { ticker, part, sections:[…], …@@데이터 칸 }
+  function parseMarked(raw) {
+    let s = String(raw || '').replace(/^\uFEFF/, '').replace(/\r/g, '');
+    s = s.replace(/^```[a-z]*\s*$/gim, '');
+    if (!/^\s*@@\s*섹션/m.test(s)) return null;
+    const o = { sections: [] }; const warn = [];
+    const hd = s.match(/@@\s*DRQ2([^\n]*)/i);
+    if (hd) { const t = hd[1].match(/종목\s*=\s*A?(\d{5}[0-9A-Z])/); const p = hd[1].match(/부\s*=\s*(P[1-6]|FIX)/i); if (t) o.ticker = t[1]; if (p) o.part = p[1].toUpperCase(); }
+    let body = s; let data = '';
+    const di = s.search(/^\s*@@\s*데이터\s*$/m);
+    if (di >= 0) { body = s.slice(0, di); data = s.slice(di).replace(/^\s*@@\s*데이터\s*$/m, '').replace(/^\s*@@\s*끝[\s\S]*$/m, ''); }
+    body = body.replace(/^\s*@@\s*끝[\s\S]*$/m, '');
+    const chunks = body.split(/^\s*@@\s*섹션\s+/m).slice(1);
+    for (const ch of chunks) {
+      const nl = ch.indexOf('\n'); const head = (nl < 0 ? ch : ch.slice(0, nl)).trim(); let txt = nl < 0 ? '' : ch.slice(nl + 1);
+      const m = head.match(/^\[?([A-Za-z0-9_]+)\]?\s*(.*)$/); if (!m) continue;
+      const na = txt.match(/^\s*@@\s*해당\s*없음\s*:?\s*(.*)$/m);
+      txt = txt.replace(/^\s*@@\s*해당\s*없음.*$/m, '').replace(/^\s*@@\s*DRQ2.*$/gm, '').trim();
+      o.sections.push({ id: m[1].toLowerCase(), title: m[2].trim(), body: txt, na_reason: na ? (na[1].trim() || '이 회사에는 맞지 않음') : '' });
+    }
+    if (data.trim()) { const r = extractJson(data); if (r.obj && typeof r.obj === 'object') { for (const [k, v] of Object.entries(r.obj)) if (!['sections', 'ticker', 'part'].includes(k)) o[k] = v; } else warn.push('@@데이터 부분(JSON)을 읽지 못해 표·시나리오 칸은 빼고 글만 적용했어요.'); }
+    o._warn = warn;
+    return o;
+  }
+
+  // 섹션 상태: ok / short / missing / na
+  function secStatus(d, id) {
+    const s = d && d.sections && d.sections[id]; const spec = SEC[id];
+    if (!s) return { st: 'missing', len: 0 };
+    if (s.na_reason && !s.body) return { st: 'na', len: 0 };
+    const len = (s.body || '').replace(/\s+/g, ' ').length;
+    return { st: len < spec.min * SHORT ? 'short' : 'ok', len };
+  }
+  function partStatus(d) {
+    return PARTS.map((p) => { const r = { id: p.id, title: p.title, ok: 0, short: 0, missing: 0, na: 0, at: d && d.parts && d.parts[p.id] || '' };
+      p.sections.forEach((s) => { r[secStatus(d, s.id).st]++; }); return r; });
+  }
+  function weakIds(d) { return PARTS.flatMap((p) => p.sections.map((s) => s.id)).filter((id) => ['short', 'missing'].includes(secStatus(d, id).st)); }
+
+  // 새로 붙여 넣은 부를 기존 분석에 합친다. 들어온 항목만 바꾸고, 나머지 부·항목은 그대로 둔다.
+  function mergeQual(old, nw) {
+    const o = old && old.sections ? JSON.parse(JSON.stringify(old)) : Object.assign({}, old || {}, { sections: {}, parts: {} });
+    o.schema = SCHEMA2; o.ticker = nw.ticker || o.ticker; o.name = nw.name || o.name; o.asof = nw.asof || o.asof || new Date().toISOString().slice(0, 10);
+    if (nw.model) o.model = nw.model;
+    o.sections = o.sections || {}; o.parts = o.parts || {};
+    const now = new Date().toISOString(); const changed = [];
+    for (const [id, s] of Object.entries(nw.sections || {})) {
+      const prev = o.sections[id];
+      // 다시 받은 글이 비었거나 이전보다 훨씬 짧으면(끊긴 답) 이전 글을 지키지 않고 새 글을 쓰되, 빈 글은 무시
+      if (!s.body && !s.na_reason) continue;
+      o.sections[id] = Object.assign({}, s, { at: now }); changed.push(id);
+      if (prev && prev.body && s.body && s.body.length < prev.body.length * 0.5) o.sections[id].shorter_than_before = true;
+    }
+    if (nw.part && nw.part !== 'FIX') o.parts[nw.part] = now;
+    for (const k of ['summary', 'product_table', 'earnings_change', 'confidence', 'scenarios', 'gurus'].concat(LIST_FIELDS.map((x) => x[0]), LIST_FIELDS2.map((x) => x[0]))) if (nw[k]) o[k] = nw[k];
+    if (nw.sources) { const seen = new Set((o.sources || []).map((x) => x.url || x.title)); o.sources = (o.sources || []).concat(nw.sources.filter((x) => !seen.has(x.url || x.title))).slice(0, 200); }
+    return { data: o, changed };
+  }
+
+  // 안전한 작은 마크다운: 먼저 escape, 그다음 제목·표·목록·굵게·링크만
+  function inlineMd(t) {
+    let h = esc(t);
+    h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    h = h.replace(/(https?:\/\/[^\s<)）]+)/g, (u) => { const s = safeUrl(u.replace(/&amp;/g, '&')); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener noreferrer">${u.length > 60 ? u.slice(0, 57) + '…' : u}</a>` : u; });
+    return h;
+  }
+  function md(src) {
+    const lines = String(src || '').split('\n'); const out = []; let i = 0;
+    while (i < lines.length) {
+      const ln = lines[i]; const t = ln.trim();
+      if (!t) { i++; continue; }
+      let m;
+      if ((m = t.match(/^(#{1,6})\s+(.*)$/))) { const lv = Math.min(5, Math.max(3, m[1].length + 1)); out.push(`<h${lv}>${inlineMd(m[2].replace(/#+\s*$/, ''))}</h${lv}>`); i++; continue; }
+      if (/^\|.*\|\s*$/.test(t)) {
+        const rows = []; while (i < lines.length && /^\|.*\|\s*$/.test(lines[i].trim())) { rows.push(lines[i].trim()); i++; }
+        const cells = (r) => r.replace(/^\||\|$/g, '').split('|').map((x) => x.trim());
+        const sep = (r) => /^\|?[\s:|-]+\|?$/.test(r) && /-/.test(r);
+        const body = rows.filter((r) => !sep(r)); const hasHead = rows.length > 1 && sep(rows[1]);
+        const head = hasHead ? cells(body.shift()) : null;
+        out.push(`<div class="tablewrap"><table class="mdt">${head ? `<thead><tr>${head.map((x) => `<th>${inlineMd(x)}</th>`).join('')}</tr></thead>` : ''}<tbody>${body.map((r) => `<tr>${cells(r).map((x) => `<td>${inlineMd(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+        continue;
+      }
+      if (/^([-*•]|\d+[.)])\s+/.test(t)) {
+        const ord = /^\d/.test(t); const items = [];
+        while (i < lines.length && /^\s*([-*•]|\d+[.)])\s+/.test(lines[i])) { items.push(lines[i].trim().replace(/^([-*•]|\d+[.)])\s+/, '')); i++; }
+        out.push(`<${ord ? 'ol' : 'ul'} class="list">${items.map((x) => `<li>${inlineMd(x)}</li>`).join('')}</${ord ? 'ol' : 'ul'}>`); continue;
+      }
+      const para2 = []; while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\||([-*•]|\d+[.)])\s)/.test(lines[i].trim())) { para2.push(lines[i].trim()); i++; }
+      out.push(`<p>${para2.map(inlineMd).join('<br>')}</p>`);
+    }
+    return out.join('');
+  }
+  const plain = (s, n) => { const t = String(s || '').replace(/^\|.*$/gm, '').replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/^[-*•]\s+/gm, '').replace(/\n{2,}/g, '\n').trim(); return n && t.length > n ? t.slice(0, n).replace(/\s\S*$/, '') + '…' : t; };
+
+  function storageKB() { let n = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(LS)) n += (k.length + (localStorage.getItem(k) || '').length) * 2; } } catch (e) {} return Math.round(n / 1024); }
 
   // ---------- 붙여넣기 적용 ----------
   function applyRaw(raw, origin) {
     if (!S.c) { msg('pasteMsg', '먼저 위에서 회사를 열어 주세요.', 'err'); return false; }
-    if (String(raw).length > 300000) { msg('pasteMsg', '글이 너무 길어요(30만 자 초과). 제미나이 답변의 JSON 부분만 붙여 넣어 주세요.', 'err'); return false; }
-    const r = normalize(raw, S.code);
+    if (String(raw).length > 600000) { msg('pasteMsg', '글이 너무 길어요(60만 자 초과). 한 부씩 붙여 넣어 주세요.', 'err'); return false; }
+    const r = typeof raw === 'string' || !raw.sections ? normalize(raw, S.code) : { data: raw, warnings: [] };
     if (r.error) { msg('pasteMsg', r.error, 'err'); return false; }
-    const rec = { saved_at: new Date().toISOString(), data: r.data };
+    let data = r.data; let head = '적용했어요. 4번 탭에서 볼 수 있어요.';
+    if (data.sections) {
+      const old = S.qual && (!S.qual.ticker || S.qual.ticker === S.code) ? S.qual : null;
+      const m = mergeQual(old, data); data = m.data;
+      const ps = partStatus(data); const got = m.changed.map((id) => SEC[id].title);
+      head = `${r.data.part && r.data.part !== 'FIX' ? r.data.part + ' ' : ''}항목 ${m.changed.length}개를 합쳤어요(다른 부는 그대로예요): ${got.slice(0, 8).join(', ')}${got.length > 8 ? ' 외' : ''}.`;
+      const weak = weakIds(data); const doneParts = ps.filter((x) => x.missing + x.short === 0).length;
+      head += `\n지금까지 6부 중 ${doneParts}부 완료. ${weak.length ? `짧거나 빠진 항목 ${weak.length}개가 남았어요(아래 표 참고).` : '모든 항목이 최소 분량을 넘었어요.'}`;
+      if (m.changed.some((id) => data.sections[id].shorter_than_before)) head += '\n참고: 이전에 받은 글보다 절반 넘게 짧은 항목이 있어요. 답이 끊겼다면 제미나이에 "이어서"라고 해 주세요.';
+    }
+    const rec = { saved_at: new Date().toISOString(), data };
     const ok = lsSet('qual:' + S.code, rec);
-    S.qual = r.data; S.qualSrc = '이 브라우저에 붙여 넣은 분석 · ' + rec.saved_at.slice(0, 16).replace('T', ' ');
+    S.qual = data; S.qualSrc = '이 브라우저에 붙여 넣은 분석 · ' + rec.saved_at.slice(0, 16).replace('T', ' ');
     renderAll();
-    msg('pasteMsg', (ok ? '적용했어요. 4번 탭에서 볼 수 있어요.' : '화면에는 적용했지만 브라우저 저장 공간이 부족해 저장하지 못했어요.') + (origin ? ' (' + origin + ')' : '') + (r.warnings.length ? '\n참고: ' + r.warnings.join('\n참고: ') : ''), r.warnings.length ? 'warn' : 'ok');
+    msg('pasteMsg', (ok ? head : head + '\n주의: 브라우저 저장 공간이 부족해 저장하지 못했어요. 화면을 닫기 전에 \'파일로 내려받기\'를 눌러 주세요.') + (origin ? ' (' + origin + ')' : '') + (r.warnings.length ? '\n참고: ' + r.warnings.join('\n참고: ') : ''), !ok ? 'err' : r.warnings.length ? 'warn' : 'ok');
     return true;
   }
 
@@ -651,31 +888,44 @@
     if (!/^[A-Za-z0-9_\-]{20,}$/.test(key)) { msg('gemMsg', 'Gemini API 키를 넣어 주세요(보통 AIza로 시작해요).', 'err'); return; }
     memKey = key;
     if ($('gemRemember').checked) lsSet('gemkey', key); else lsDel('gemkey');
-    const btn = $('btnGemRun'); btn.disabled = true; msg('gemMsg', '제미나이에 요청하는 중이에요(30초~2분)…', '');
-    try {
-      const model = await pickModel(key);
-      const body = { contents: [{ role: 'user', parts: [{ text: buildPrompt() }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.4 } };
+    const btn = $('btnGemRun'); btn.disabled = true;
+    // 아직 안 받았거나 짧은 부를 차례로 요청하고, 끝에 남은 짧은 항목을 한 번 더 요청한다. 부마다 바로 합쳐 저장한다.
+    const call = async (model, prompt) => {
+      const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.4, maxOutputTokens: 65536 } };
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), cache: 'no-store' });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
         const st = r.status, reason = (j.error && j.error.status) || '';
-        const t = st === 400 && /API_KEY|INVALID_ARGUMENT/.test(JSON.stringify(j.error || {})) && /key/i.test(JSON.stringify(j.error || {})) ? '키가 맞지 않아요. 키를 다시 확인해 주세요.'
-          : st === 429 ? '오늘 무료 사용 한도를 넘었거나 너무 자주 요청했어요. 잠시 뒤 다시 하거나 채팅으로 해 주세요.'
-          : st === 403 ? '이 키로는 Gemini API를 쓸 수 없어요(권한·지역 제한).' : `제미나이 요청이 실패했어요 (${st} ${reason}).`;
-        msg('gemMsg', t, 'err'); return;
+        const e = new Error(st === 400 && /key/i.test(JSON.stringify(j.error || {})) ? '키가 맞지 않아요. 키를 다시 확인해 주세요.'
+          : st === 429 ? '오늘 무료 사용 한도를 넘었거나 너무 자주 요청했어요. 잠시 뒤 다시 하거나 채팅으로 해 주세요. 이미 받은 부는 저장돼 있어요.'
+          : st === 403 ? '이 키로는 Gemini API를 쓸 수 없어요(권한·지역 제한).' : `제미나이 요청이 실패했어요 (${st} ${reason}).`); e.api = true; throw e;
       }
       const cand = (j.candidates || [])[0] || {};
       const text = ((cand.content && cand.content.parts) || []).map((p) => p.text || '').join('');
-      const r2 = normalize(text, S.code);
-      if (r2.error) { $('pasteBox').value = text; msg('gemMsg', '제미나이 답이 양식과 달라요. 오른쪽 위 칸에 답을 넣어 두었어요.\n' + r2.error, 'err'); return; }
       const chunks = ((cand.groundingMetadata || {}).groundingChunks || []).map((g) => g.web).filter(Boolean);
-      const obj = Object.assign({}, r2.data, { model: model.replace('models/', '') });
-      if (chunks.length) { obj.sources = (obj.sources || []).concat(chunks.map((w) => ({ title: w.title || w.uri, url: w.uri }))).slice(0, 40); }
-      $('pasteBox').value = JSON.stringify(obj, null, 2);
-      applyRaw(obj, model.replace('models/', ''));
-      msg('gemMsg', `완료했어요 (${model.replace('models/', '')}). 4번 탭에서 볼 수 있어요.`, 'ok');
+      return { text, chunks };
+    };
+    try {
+      const model = await pickModel(key); const mname = model.replace('models/', '');
+      const todo = partStatus(S.qual && S.qual.sections ? S.qual : null).filter((r) => r.missing + r.short > 0).map((r) => r.id);
+      const jobs = todo.map((id) => [id, null]);
+      let done = 0;
+      const runJob = async (pid, ids) => {
+        msg('gemMsg', `${pid === 'FIX' ? '짧은 항목 다시 요청' : pid + ' 요청'} 중이에요(부마다 1~4분)… ${done}/${jobs.length} 완료`, '');
+        const { text, chunks } = await call(model, buildPartPrompt(pid, ids));
+        const r2 = normalize(text, S.code);
+        if (r2.error || !r2.data.sections) { $('pasteBox').value = text; throw new Error(`${pid} 답이 양식과 달라요. 오른쪽 위 칸에 답을 넣어 두었어요. ` + (r2.error || '')); }
+        const obj = Object.assign({}, r2.data, { model: mname, part: r2.data.part || pid });
+        if (chunks.length) obj.sources = (obj.sources || []).concat(chunks.map((w) => ({ title: w.title || w.uri, url: safeUrl(w.uri) }))).slice(0, 60);
+        applyRaw(obj, mname); done++;
+      };
+      for (const [pid] of jobs) await runJob(pid);
+      const weak = weakIds(S.qual && S.qual.sections ? S.qual : null);
+      if (weak.length) { jobs.push(['FIX']); await runJob('FIX', weak.slice(0, 8)); }
+      const left = weakIds(S.qual).length;
+      msg('gemMsg', `완료했어요 (${mname}). ${left ? `아직 짧거나 빠진 항목 ${left}개가 있어요. 한 번 더 누르면 이어서 요청해요.` : '모든 항목을 받았어요. 4번 탭에서 볼 수 있어요.'}`, left ? 'warn' : 'ok');
     } catch (e) {
-      msg('gemMsg', e.status === 400 || e.status === 403 ? '키가 맞지 않거나 이 키로는 Gemini API를 쓸 수 없어요.' : '제미나이에 연결하지 못했어요. 인터넷 연결을 확인하거나 채팅 방식으로 해 주세요.', 'err');
+      msg('gemMsg', e.api || /양식/.test(e.message) ? e.message : e.status === 400 || e.status === 403 ? '키가 맞지 않거나 이 키로는 Gemini API를 쓸 수 없어요.' : '제미나이에 연결하지 못했어요. 인터넷 연결을 확인하거나 채팅 방식으로 해 주세요.', 'err');
     } finally { btn.disabled = false; }
   }
 
@@ -691,13 +941,10 @@
     $('recent').addEventListener('click', (e) => { const b = e.target.closest('button[data-code]'); if (b) openCode(b.dataset.code); });
     $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); const code = findCode($('searchInput').value); if (code) { $('searchInput').value = ''; openCode(code); } else banner('그 이름이나 코드의 종목을 우리 대시보드 목록에서 찾지 못했어요.', true); });
     $('finSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && S.c) renderFin(b.dataset.f); });
-    $('btnCopyPrompt').addEventListener('click', async () => {
-      const p = buildPrompt(); if (!p) { msg('pasteMsg', '먼저 회사를 열어 주세요.', 'err'); return; }
-      $('promptBox').value = p;
-      try { await navigator.clipboard.writeText(p); $('btnCopyPrompt').textContent = '복사했어요 ✓'; setTimeout(() => { $('btnCopyPrompt').textContent = '요청문 복사'; }, 2000); }
-      catch (e) { $('promptBox').classList.remove('hidden'); $('promptBox').select(); msg('pasteMsg', '자동 복사가 막혀 있어요. 아래 칸의 글을 Ctrl+C로 복사해 주세요.', 'warn'); }
-    });
-    $('btnShowPrompt').addEventListener('click', () => { $('promptBox').value = buildPrompt(); $('promptBox').classList.toggle('hidden'); });
+    $('partsTable').addEventListener('click', (e) => { const b = e.target.closest('button[data-copy]'); if (!b || !S.c) return; copyPrompt(buildPartPrompt(b.dataset.copy), b, b.textContent); });
+    $('btnFix').addEventListener('click', () => { if (!S.c || !S.qual) return; const w = weakIds(S.qual).slice(0, 8); if (!w.length) return; copyPrompt(buildPartPrompt('FIX', w), $('btnFix'), '빠진·짧은 항목 다시 요청 복사'); });
+    $('btnShowPrompt').addEventListener('click', () => { if (!$('promptBox').value && S.c) $('promptBox').value = buildPartPrompt('P1'); $('promptBox').classList.toggle('hidden'); });
+    $('qualBody').addEventListener('click', (e) => { const b = e.target.closest('button[data-sec]'); if (!b) return; const t = document.getElementById('sec-' + b.dataset.sec); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     $('btnApply').addEventListener('click', () => { const raw = $('pasteBox').value; if (!raw.trim()) { msg('pasteMsg', '붙여 넣은 글이 없어요.', 'err'); return; } applyRaw(raw); });
     $('fileIn').addEventListener('change', async (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; if (f.size > 300000) { msg('pasteMsg', '파일이 너무 커요(300KB 초과).', 'err'); return; } const t = await f.text(); $('pasteBox').value = t; applyRaw(t, '파일 ' + f.name); e.target.value = ''; });
     $('btnDownload').addEventListener('click', () => {

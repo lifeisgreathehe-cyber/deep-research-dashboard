@@ -14,3 +14,9 @@
 목록: catalysts, risks, signals, moat_strong, moat_weak, drivers, wrong_if, unverified
 표·묶음: product_table(제품별 product·use·how_made·share·customers·competitors), earnings_change(period·volume·price·cost·verdict·reason), gurus, scenarios, sources(title·date·url)
 예전에 저장한 분석(새 칸이 없는 것)도 그대로 열려요.
+
+## 6부 나눠 받기 (schema dr-qual-2, 12/26부터 기본)
+- 요청문은 `parts.js`의 6부(P1 현재 상황·비즈니스 모델, P2 경쟁력·산업, P3 역사·지배구조·주주환원, P4 비용·설비·전략·재무, P5 실적 원인·전망, P6 시장의 시각·투자 판단)로 나뉘고, 항목마다 최소 글자 수가 있어요.
+- 제미나이 답은 JSON이 아니라 `@@DRQ2 종목=… 부=…`, `@@섹션 항목id 제목`, `@@해당없음 이유`, `@@데이터`(작은 JSON), `@@끝` 표식 사이의 마크다운이에요.
+- 저장 형식: `sections`{항목id: {title, body(마크다운), na_reason, at}}, `parts`{P1: 받은 시각}, 그리고 위의 표·목록 칸. 붙여 넣을 때마다 들어온 항목만 바뀌고 나머지는 그대로예요.
+- 최소 분량의 60%보다 짧으면 '짧음'으로 표시하고, '빠진·짧은 항목 다시 요청'으로 그 항목만 다시 받아요.
