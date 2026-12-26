@@ -1,0 +1,32 @@
+name: Sync Quant Data from kcosmetics-dashboard
+
+on:
+  schedule:
+    - cron: '0 21 * * *' # 매일 한국 시간 오전 6시 (UTC 21:00)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout deep-research-dashboard
+        uses: actions/checkout@v4
+
+      - name: Fetch kcosmetics-dashboard data
+        run: |
+          mkdir -p data/kcosmetics data/analysis
+          git clone --depth 1 https://github.com/lifeisgreathehe-cyber/kcosmetics-dashboard.git /tmp/kcosmetics
+          # kcosmetics-dashboard 내부 JSON 파일을 data/kcosmetics 로 일괄 복사
+          find /tmp/kcosmetics -type f -name "*.json" -exec cp {} data/kcosmetics/ \; 2>/dev/null || true
+          echo "{\"syncedAt\":\"$(date -u +'%Y-%m-%dT%H:%M:%SZ')\"}" > data/kcosmetics/_sync_meta.json
+
+      - name: Commit & Push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git diff --cached --quiet || git commit -m "chore: sync quant json from kcosmetics-dashboard"
+          git push
