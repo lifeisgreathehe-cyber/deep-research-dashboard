@@ -145,9 +145,26 @@
   // 제미나이 답변 → 검증된 정성 분석 객체
   const TEXT_FIELDS = [['summary', '한 줄 요약'], ['business', '사업 구조와 돈 버는 방식'], ['products', '주요 제품·서비스'], ['industry', '산업 구조·경쟁'], ['moat', '경제적 해자 (버핏)'], ['fisher', '성장성·경영진 (피셔)'], ['lynch', '사이클·종류 (린치)'], ['management', '경영진·지배구조·주주환원'], ['outlook', '전망'], ['opinion', '투자 판단']];
   const LIST_FIELDS = [['catalysts', '투자 포인트'], ['risks', '핵심 리스크'], ['signals', '확인할 신호(매수·매도)']];
+  const LIST_FIELDS2 = [['moat_strong', '경쟁사가 쉽게 따라올 수 없는 점'], ['moat_weak', '약해지고 있는 점'], ['drivers', '1~3년 실적을 좌우할 변수'], ['wrong_if', '이 판단이 틀릴 수 있는 경우'], ['unverified', '확인 못 한 내용']];
   const NUM_KEYS = /^(price|per|pbr|roe|eps|bps|revenue|sales|op|ni|mcap|market_cap|net_cash|debt|financials|quant|numbers|fair_value|target_price)$/i;
-  const KNOWN = new Set(['schema', 'ticker', 'code', 'name', 'asof', 'saved_at', 'model', 'scenarios', 'gurus', 'sources'].concat(TEXT_FIELDS.map((x) => x[0]), LIST_FIELDS.map((x) => x[0])));
+  const KNOWN = new Set(['schema', 'ticker', 'code', 'name', 'asof', 'saved_at', 'model', 'scenarios', 'gurus', 'sources', 'product_table', 'earnings_change'].concat(TEXT_FIELDS.map((x) => x[0]), LIST_FIELDS.map((x) => x[0]), LIST_FIELDS2.map((x) => x[0])));
 
+  // 문자열 안의 실제 줄바꿈·탭을 \n·\t로 바꾼다(긴 설명을 엔터로 끊어 보낸 답 살리기)
+  function repairStrings(s) {
+    let out = '', inStr = false, escp = false;
+    for (const ch of s) {
+      if (inStr) {
+        if (escp) { escp = false; out += ch; continue; }
+        if (ch === '\\') { escp = true; out += ch; continue; }
+        if (ch === '"') { inStr = false; out += ch; continue; }
+        if (ch === '\n') { out += '\\n'; continue; }
+        if (ch === '\r') continue;
+        if (ch === '\t') { out += '\\t'; continue; }
+        out += ch;
+      } else { if (ch === '"') inStr = true; out += ch; }
+    }
+    return out;
+  }
   function extractJson(raw) {
     let s = String(raw || '').replace(/^\uFEFF/, '').trim();
     const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i); if (fence) s = fence[1].trim();
@@ -156,12 +173,12 @@
     if (a < 0) return { err: '중괄호 { } 로 된 JSON을 찾지 못했어요. 제미나이 답변 중 { 로 시작해 } 로 끝나는 부분을 붙여 넣어 주세요.' };
     s = s.slice(a, b + 1);
     try { return { obj: JSON.parse(s) }; } catch (e1) {
-      const fixed = s.replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, '$1');
-      try { return { obj: JSON.parse(fixed), fixedNote: '둥근 따옴표(“ ”)나 끝의 쉼표를 자동으로 고쳐서 읽었어요.' }; } catch (e2) {
+      const fixed = repairStrings(s.replace(/[\u201C\u201D]/g, '"')).replace(/,\s*([}\]])/g, '$1');
+      try { return { obj: JSON.parse(fixed), fixedNote: '글 안의 줄바꿈, 둥근 따옴표(“ ”), 끝의 쉼표를 자동으로 고쳐서 읽었어요.' }; } catch (e2) {
         const pos = (String(e1.message).match(/position (\d+)/) || [])[1];
         let where = '';
         if (pos) { const p = +pos; where = `\n문제 위치 근처: …${s.slice(Math.max(0, p - 30), p + 30).replace(/\s+/g, ' ')}…`; }
-        return { err: 'JSON 형식이 맞지 않아요. 따옴표가 빠졌거나 글이 중간에 잘렸을 수 있어요. 제미나이에게 "JSON만 다시 보내줘"라고 하면 대부분 해결돼요.' + where };
+        return { err: 'JSON 형식이 맞지 않아요. 글 안에 큰따옴표(")가 그대로 들어갔거나, 따옴표가 빠졌거나, 글이 중간에 잘렸을 수 있어요. 제미나이에게 "글 안의 큰따옴표는 「 」로 바꿔서 JSON 전체를 다시 보내줘"라고 하면 대부분 해결돼요.' + where };
       }
     }
   }
@@ -184,7 +201,18 @@
     if (tk && code && tk !== code) return { error: `이 분석은 종목코드 ${tk} 것이에요. 지금 화면은 ${code}예요. 위에서 ${tk} 회사를 연 뒤 다시 적용해 주세요.` };
     const d = { schema: SCHEMA, ticker: code || tk, name: str(o.name, 100), asof: str(o.asof, 20), model: str(o.model, 60) };
     for (const [k] of TEXT_FIELDS) { const v = o[k]; const t = Array.isArray(v) ? v.map((i) => str(i)).join('\n') : str(v); if (t) d[k] = t; }
-    for (const [k] of LIST_FIELDS) { const l = toList(o[k]); if (l.length) d[k] = l; }
+    for (const [k] of LIST_FIELDS.concat(LIST_FIELDS2)) { const l = toList(o[k]); if (l.length) d[k] = l; }
+    if (Array.isArray(o.product_table)) {
+      d.product_table = o.product_table.slice(0, 20).filter((r) => r && typeof r === 'object').map((r) => ({
+        product: str(r.product || r.name, 200), use: str(r.use, 2000), how_made: str(r.how_made || r.process, 2000), share: str(r.share, 100),
+        customers: str(Array.isArray(r.customers) ? r.customers.join(', ') : r.customers, 1000), competitors: str(Array.isArray(r.competitors) ? r.competitors.join(', ') : r.competitors, 1000) }))
+        .filter((r) => r.product || r.use);
+      if (!d.product_table.length) delete d.product_table;
+    }
+    if (o.earnings_change && typeof o.earnings_change === 'object') {
+      const e = o.earnings_change, ec = { period: str(e.period, 100), volume: str(e.volume, 3000), price: str(e.price, 3000), cost: str(e.cost, 3000), verdict: str(e.verdict, 40), reason: str(e.reason, 3000) };
+      if (ec.volume || ec.price || ec.cost || ec.reason) d.earnings_change = ec;
+    }
     if (Array.isArray(o.scenarios)) {
       d.scenarios = o.scenarios.slice(0, 6).map((s) => ({ label: str(s && (s.label || s.name), 40), prob: num(s && (s.prob ?? s.probability)), price: num(s && (s.price ?? s.target ?? s.fair_value)), note: str(s && (s.note || s.assumption || s.reason), 2000) })).filter((s) => s.label || s.note);
       const ps = d.scenarios.map((s) => s.prob).filter(fin);
@@ -201,10 +229,10 @@
       }
       if (Object.keys(g).length) d.gurus = g;
     }
-    if (o.sources) d.sources = (Array.isArray(o.sources) ? o.sources : [o.sources]).slice(0, 40).map((s) => typeof s === 'string' ? { title: str(s, 300), url: safeUrl(s) } : { title: str(s && (s.title || s.name), 300), url: safeUrl(s && (s.url || s.link)) }).filter((s) => s.title || s.url);
+    if (o.sources) d.sources = (Array.isArray(o.sources) ? o.sources : [o.sources]).slice(0, 40).map((s) => typeof s === 'string' ? { title: str(s, 300), url: safeUrl(s) } : { title: str(s && (s.title || s.name), 300), url: safeUrl(s && (s.url || s.link)), date: str(s && (s.date || s.published), 30) }).filter((s) => s.title || s.url);
     const nums = Object.keys(o).filter((k) => NUM_KEYS.test(k)); if (nums.length) warn.push(`숫자 칸(${nums.join(', ')})은 쓰지 않았어요. 화면의 숫자는 언제나 공시·시세 자동 숫자예요.`);
     const unknown = Object.keys(o).filter((k) => !KNOWN.has(k) && !NUM_KEYS.test(k)); if (unknown.length) warn.push(`양식에 없는 칸(${unknown.slice(0, 8).join(', ')})은 표시하지 않았어요.`);
-    const hasText = TEXT_FIELDS.some(([k]) => d[k]) || LIST_FIELDS.some(([k]) => d[k]);
+    const hasText = TEXT_FIELDS.some(([k]) => d[k]) || LIST_FIELDS.concat(LIST_FIELDS2).some(([k]) => d[k]) || d.product_table || d.earnings_change;
     if (!hasText) return { error: '분석 글이 하나도 없어요. summary, business, moat 같은 칸에 글이 들어 있어야 해요. 요청문의 양식대로 다시 받아 주세요.' };
     if (/<\s*(script|iframe|img|svg|on\w+=)/i.test(JSON.stringify(o))) warn.push('글 안에 HTML 태그가 있었어요. 실행하지 않고 글자로만 보여 줘요.');
     return { data: d, warnings: warn };
@@ -389,10 +417,23 @@
     if (!q) { $('qualHead').innerHTML = '아직 붙여 넣은 제미나이 분석이 없어요. <b>6. 제미나이 연결</b> 탭에서 요청문을 복사해 제미나이에 붙여 넣고, 답을 다시 붙여 넣어 주세요.'; $('qualBody').innerHTML = ''; return; }
     $('qualHead').innerHTML = `<span class="badge amber">제미나이 분석</span> ${esc(S.qualSrc)}${q.asof ? ' · 작성 기준일 ' + esc(q.asof) : ''}${q.model ? ' · ' + esc(q.model) : ''}`;
     let h = '';
-    for (const [k, label] of TEXT_FIELDS) if (q[k]) h += `<div class="card"><h2>${esc(label)}</h2><div class="txt">${para(q[k])}</div></div>`;
+    const card = (label, inner) => `<div class="card"><h2>${esc(label)}</h2>${inner}</div>`;
+    const ul = (l) => `<ul class="txt list">${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    const T = (k) => q[k] ? card(TEXT_FIELDS.find((x) => x[0] === k)[1], `<div class="txt">${para(q[k])}</div>`) : '';
+    h += T('summary') + T('business');
+    if (q.product_table) h += card('주요 제품별 쓰임새·만드는 방식·비중·고객·경쟁사', `<div class="tablewrap"><table><thead><tr><th>제품</th><th class="l">쓰임새</th><th class="l">만드는 방식</th><th>매출 비중</th><th class="l">주요 고객</th><th class="l">경쟁사</th></tr></thead><tbody>${q.product_table.map((r) => `<tr><td class="l"><b>${esc(r.product)}</b></td><td class="l">${esc(r.use)}</td><td class="l">${esc(r.how_made)}</td><td>${esc(r.share)}</td><td class="l">${esc(r.customers)}</td><td class="l">${esc(r.competitors)}</td></tr>`).join('')}</tbody></table></div>`);
+    h += T('products') + T('industry');
+    const ec = q.earnings_change;
+    if (ec) { const vb = /구조/.test(ec.verdict) && /일시/.test(ec.verdict) ? 'gray' : /구조/.test(ec.verdict) ? 'red' : /일시/.test(ec.verdict) ? 'blue' : 'gray';
+      h += card('최근 실적이 변한 이유' + (ec.period ? ' (' + ec.period + ')' : ''), `<div class="grid3">${[['판매량', ec.volume], ['가격', ec.price], ['원가', ec.cost]].map(([a, b]) => `<div class="item"><div class="t">${a}</div><div class="txt">${para(b || '–')}</div></div>`).join('')}</div>${ec.verdict || ec.reason ? `<div class="item"><div class="t">판단 ${ec.verdict ? `<span class="badge ${vb}">${esc(ec.verdict)}</span>` : ''}</div><div class="txt">${para(ec.reason)}</div></div>` : ''}`); }
+    if (q.moat_strong || q.moat_weak) h += `<div class="grid2">${card('경쟁사가 쉽게 따라올 수 없는 점', q.moat_strong ? ul(q.moat_strong) : '<p class="muted">–</p>')}${card('약해지고 있는 점', q.moat_weak ? ul(q.moat_weak) : '<p class="muted">–</p>')}</div>`;
+    for (const k of ['moat', 'fisher', 'lynch', 'management', 'outlook']) h += T(k);
+    if (q.drivers || q.wrong_if) h += `<div class="grid2">${card('1~3년 실적을 좌우할 변수', q.drivers ? ul(q.drivers) : '<p class="muted">–</p>')}${card('이 판단이 틀릴 수 있는 경우', q.wrong_if ? ul(q.wrong_if) : '<p class="muted">–</p>')}</div>`;
+    h += T('opinion');
     const lists = LIST_FIELDS.filter(([k]) => q[k]);
     if (lists.length) h += `<div class="grid3">${lists.map(([k, label]) => `<div class="card"><h2>${esc(label)}</h2><ul class="txt list">${q[k].map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`;
-    if (q.sources && q.sources.length) h += `<div class="card"><h2>제미나이가 밝힌 출처</h2><ul class="txt list">${q.sources.map((s) => `<li>${link(s.url, s.title || s.url)}</li>`).join('')}</ul></div>`;
+    if (q.unverified) h += card('확인 못 한 내용', ul(q.unverified));
+    if (q.sources && q.sources.length) h += `<div class="card"><h2>제미나이가 밝힌 출처</h2><ul class="txt list">${q.sources.map((s) => `<li>${s.date ? `<span class="muted">${esc(s.date)}</span> ` : ''}${link(s.url, s.title || s.url)}</li>`).join('')}</ul></div>`;
     $('qualBody').innerHTML = h;
   }
 
@@ -438,7 +479,7 @@
     const L = [];
     L.push(`너는 20년 경력의 한국 주식 가치투자 애널리스트야. ${c.name}(${c.code}, ${c.market || ''}, ${c.industry_name || ''}·${c.group || ''})의 정성 분석을 써 줘.`);
     L.push('');
-    L.push('## 아래 숫자는 공시·시세에서 자동으로 모은 확정 숫자야. 바꾸거나 새로 추정하지 말고, 필요하면 그대로 인용만 해.');
+    L.push('## 확정 숫자 (공시·시세에서 자동으로 모은 값)');
     L.push(`- 현재가 ${won(price)} (${(v && v.price_date) || c.price_time || ''}), 시가총액 ${big(v && v.mcap_eff || c.mcap)}`);
     if (v) L.push(`- PER ${fin(v.per) ? nf(v.per, 1) + '배' : '–'}, PBR ${fin(v.pbr) ? nf(v.pbr, 2) + '배' : '–'}, ROE ${pct(v.roe)}, 순현금 ${big(v.net_cash)}${v.metrics && fin(v.metrics.div_yield) ? ', 배당수익률 ' + pct(v.metrics.div_yield, 2) : ''}`);
     if (v && v.ttm) L.push(`- 최근 4분기(${v.ttm.period}) 매출 ${big(v.ttm.rev)}, 영업이익 ${big(v.ttm.op)}, 순이익 ${big(v.ttm.ni)}`);
@@ -452,23 +493,35 @@
     if (news.length) { L.push('- 최근 뉴스 제목:'); news.forEach((n) => L.push(`  · ${n.date} ${n.title} (${n.office || ''})`)); }
     if (c.ir && c.ir[0]) L.push(`- 최근 IR 자료: ${c.ir[0].date} ${c.ir[0].title}`);
     L.push('');
-    L.push('## 쓰는 방법');
-    L.push('- 가장 중요한 것은 이 회사의 사업을 처음 보는 사람도 충분히 이해하게 설명하는 거야. 피상적이고 의미 없는 숫자나 문장 나열은 하지 마.');
-    L.push('- 제품이 고객의 무엇에 쓰이는지, 어떻게 만드는지, 누가 사는지, 무엇이 이익을 정하는지(가격·물량·원가 변수), 경쟁사와 점유율, 해자(진입장벽·락인·원가 우위)를 구체적으로 써.');
-    L.push('- 최근 실적이 나쁘면 사이클 때문인지 경쟁력이 약해진 것인지 근거를 들어 판단해.');
-    L.push('- 사업보고서·IR 자료·뉴스·증권사 리포트를 구글 검색으로 확인하고, 위 목록에 없는 숫자를 쓰면 문장 끝 괄호에 출처를 적어. 확인 못 한 내용은 추정이라고 밝혀.');
-    L.push('- 쉬운 한국어 문장으로, 각 칸은 3~8문장.');
+    L.push('## 분석 기준 (반드시 지켜 줘)');
+    L.push('1. 이 회사를 처음 보는 사람도 이해하도록, 무엇을 만들어 누구에게 팔고 어떻게 돈을 버는지부터 설명해 줘(business). 피상적이고 의미 없는 숫자나 문장 나열은 하지 마.');
+    L.push('2. 주요 제품마다 쓰임새, 만드는 방식, 매출 비중, 주요 고객과 경쟁사를 적어 줘(product_table, 제품 하나가 한 줄).');
+    L.push('3. 최근 실적이 변한 이유를 판매량, 가격, 원가로 나누고, 일시적인지 구조적인지 판단해 줘(earnings_change. verdict는 "일시적", "구조적", "섞여 있음" 중 하나).');
+    L.push('4. 경쟁사가 쉽게 따라올 수 없는 점(moat_strong)과 약해지고 있는 점(moat_weak)을 근거와 함께 적어 줘.');
+    L.push('5. 앞으로 1~3년 실적을 좌우할 변수(drivers)와, 이 판단이 틀릴 수 있는 경우(wrong_if)를 적어 줘.');
+    L.push('6. 최신 사업보고서, IR 자료, 뉴스를 구글 검색으로 확인하고, 근거 문장 끝 괄호에 출처와 날짜를 적어 줘(예: (3분기 실적발표 자료, 2026-10-29)). 확인한 자료는 sources에 date와 함께 넣어. 확인하지 못한 내용은 지어내지 말고 "확인 못 함"이라고 적고 unverified에도 넣어 줘.');
+    L.push("7. 실적과 주가 숫자(매출·이익·이익률·PER·주가·시가총액 등)는 위 '확정 숫자' 목록의 값만 써 줘. 목록에 없는 실적·주가 숫자는 만들지 마. 점유율·판매량·생산능력 같은 사업 숫자는 6번처럼 출처와 날짜를 달면 써도 돼. scenarios의 price만 예외로 너의 추정이며, 화면에 '제미나이 추정'으로 따로 표시돼.");
+    L.push('- 쉬운 한국어 문장으로, 글 칸은 3~8문장. 칸 이름과 구조(JSON 양식)는 바꾸지 마.');
+    L.push('');
+    L.push('## JSON이 깨지지 않게');
+    L.push('- 글 안에서 줄을 바꿀 때는 엔터 대신 \\n 을 써. 글 안에 큰따옴표(")가 필요하면 작은따옴표(\')나 「 」를 써.');
+    L.push('- 마지막 항목 뒤에는 쉼표를 붙이지 마. 답이 길어 중간에 끊기면 이어 쓰지 말고 JSON 전체를 처음부터 다시 보내.');
     L.push('');
     L.push('## 답변 형식: 아래 JSON 하나만 보내. 앞뒤 설명이나 ``` 표시는 붙이지 마.');
     L.push(JSON.stringify({
       schema: SCHEMA, ticker: c.code, name: c.name, asof: new Date().toISOString().slice(0, 10),
-      summary: '한두 문장 요약', business: '사업 구조와 돈 버는 방식(부문별 매출 비중 포함)', products: '주요 제품·서비스가 어디에 쓰이고 어떻게 만드는지',
-      industry: '산업 구조·경쟁사·점유율', moat: '경제적 해자(버핏 관점)', fisher: '성장 잠재력·R&D·경영진(피셔 관점)', lynch: '어떤 종류의 주식인지·사이클 위치(린치 관점)',
-      management: '지배구조·주주환원', outlook: '1~3년 전망', opinion: '투자 판단과 이유',
-      catalysts: ['투자 포인트'], risks: ['핵심 리스크'], signals: ['비중을 늘리거나 줄일 확인 신호'],
+      summary: '한두 문장 요약', business: '무엇을 만들어 누구에게 팔고 어떻게 돈을 버는지(부문별 매출 비중 포함)',
+      product_table: [{ product: '제품 이름', use: '어디에 쓰이는지', how_made: '어떻게 만드는지', share: '매출 비중(예: 45%, 출처 연도)', customers: '주요 고객', competitors: '경쟁사' }],
+      earnings_change: { period: '비교 기간(예: 2026년 1~3분기 vs 전년)', volume: '판매량 변화와 이유', price: '가격 변화와 이유', cost: '원가 변화와 이유', verdict: '일시적 / 구조적 / 섞여 있음', reason: '그렇게 판단한 근거' },
+      industry: '산업 구조·경쟁사·점유율', moat: '경제적 해자 종합(버핏 관점)',
+      moat_strong: ['경쟁사가 쉽게 따라올 수 없는 점과 근거'], moat_weak: ['약해지고 있는 점과 근거'],
+      fisher: '성장 잠재력·R&D·경영진(피셔 관점)', lynch: '어떤 종류의 주식인지·사이클 위치(린치 관점)',
+      management: '지배구조·주주환원', outlook: '1~3년 전망',
+      drivers: ['1~3년 실적을 좌우할 변수'], wrong_if: ['이 판단이 틀릴 수 있는 경우'], opinion: '투자 판단과 이유',
+      catalysts: ['투자 포인트'], risks: ['핵심 리스크'], signals: ['비중을 늘리거나 줄일 확인 신호'], unverified: ['확인 못 한 내용'],
       gurus: { buffett: { score: 3, reason: '1~5점 이유' }, fisher: { score: 3, reason: '' }, lynch: { score: 3, reason: '' } },
       scenarios: [{ label: '비관', prob: 30, price: 0, note: '가정' }, { label: '기준', prob: 50, price: 0, note: '' }, { label: '낙관', prob: 20, price: 0, note: '' }],
-      sources: [{ title: '출처 이름', url: 'https://…' }],
+      sources: [{ title: '출처 이름', date: '2026-10-29', url: 'https://…' }],
     }, null, 1));
     return L.join('\n');
   }
