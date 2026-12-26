@@ -1,0 +1,6 @@
+{
+  "source": "kcosmetics-dashboard",
+  "status": "ready_for_sync",
+  "note": "GitHub Actions sync_kcosmetics.py가 kcosmetics-dashboard의 공개 JSON/스냅샷을 캐시합니다.",
+  "data": {}
+}

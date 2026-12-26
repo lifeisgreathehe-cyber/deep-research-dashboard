@@ -1,0 +1,9 @@
+{
+  "updated_at": "2026-12-26T00:00:00Z",
+  "sources": {
+    "kosis": "통계청 산업활동동향(생산·출하·재고)",
+    "customs": "관세청 HS코드별 수출입 실적",
+    "kospi_repo": "lifeisgreathehe-cyber/kospi-data"
+  },
+  "indicators": {}
+}
