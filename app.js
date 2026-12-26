@@ -145,9 +145,9 @@
   // 제미나이 답변 → 검증된 정성 분석 객체
   const TEXT_FIELDS = [['summary', '한 줄 요약'], ['business', '사업 구조와 돈 버는 방식'], ['products', '주요 제품·서비스'], ['industry', '산업 구조·경쟁'], ['moat', '경제적 해자 (버핏)'], ['fisher', '성장성·경영진 (피셔)'], ['lynch', '사이클·종류 (린치)'], ['management', '경영진·지배구조·주주환원'], ['outlook', '전망'], ['opinion', '투자 판단']];
   const LIST_FIELDS = [['catalysts', '투자 포인트'], ['risks', '핵심 리스크'], ['signals', '확인할 신호(매수·매도)']];
-  const LIST_FIELDS2 = [['moat_strong', '경쟁사가 쉽게 따라올 수 없는 점'], ['moat_weak', '약해지고 있는 점'], ['drivers', '1~3년 실적을 좌우할 변수'], ['wrong_if', '이 판단이 틀릴 수 있는 경우'], ['unverified', '확인 못 한 내용']];
+  const LIST_FIELDS2 = [['evidence', '판단의 근거'], ['counter_evidence', '반대 근거'], ['moat_strong', '경쟁사가 쉽게 따라올 수 없는 점'], ['moat_weak', '약해지고 있는 점'], ['drivers', '1~3년 실적을 좌우할 변수'], ['wrong_if', '이 판단이 틀릴 수 있는 경우'], ['unverified', '확인 못 한 내용']];
   const NUM_KEYS = /^(price|per|pbr|roe|eps|bps|revenue|sales|op|ni|mcap|market_cap|net_cash|debt|financials|quant|numbers|fair_value|target_price)$/i;
-  const KNOWN = new Set(['schema', 'ticker', 'code', 'name', 'asof', 'saved_at', 'model', 'scenarios', 'gurus', 'sources', 'product_table', 'earnings_change'].concat(TEXT_FIELDS.map((x) => x[0]), LIST_FIELDS.map((x) => x[0]), LIST_FIELDS2.map((x) => x[0])));
+  const KNOWN = new Set(['schema', 'ticker', 'code', 'name', 'asof', 'saved_at', 'model', 'scenarios', 'gurus', 'sources', 'product_table', 'earnings_change', 'confidence'].concat(TEXT_FIELDS.map((x) => x[0]), LIST_FIELDS.map((x) => x[0]), LIST_FIELDS2.map((x) => x[0])));
 
   // 문자열 안의 실제 줄바꿈·탭을 \n·\t로 바꾼다(긴 설명을 엔터로 끊어 보낸 답 살리기)
   function repairStrings(s) {
@@ -209,6 +209,7 @@
         .filter((r) => r.product || r.use);
       if (!d.product_table.length) delete d.product_table;
     }
+    if (o.confidence) { const cf = typeof o.confidence === 'object' ? o.confidence : { level: o.confidence }; const c2 = { level: str(cf.level, 20), reason: str(cf.reason, 3000) }; if (c2.level || c2.reason) d.confidence = c2; }
     if (o.earnings_change && typeof o.earnings_change === 'object') {
       const e = o.earnings_change, ec = { period: str(e.period, 100), volume: str(e.volume, 3000), price: str(e.price, 3000), cost: str(e.cost, 3000), verdict: str(e.verdict, 40), reason: str(e.reason, 3000) };
       if (ec.volume || ec.price || ec.cost || ec.reason) d.earnings_change = ec;
@@ -260,7 +261,7 @@
       ['ROE (최근 4분기)', v ? pct(v.roe) : '–', ''],
       ['순현금', v ? big(v.net_cash) : '–', '음수면 순차입'],
       ['배당수익률', v && v.metrics ? pct(v.metrics.div_yield, 2) : '–', v && v.metrics && v.metrics.dps ? '주당 ' + won(v.metrics.dps) : ''],
-      ['5년 연 기대수익률', er5 && fin(er5.weighted) ? pct(er5.weighted) : '–', er5 ? '확률 가중 · 자동 계산' : '계산 안 됨'],
+      ['5년 연 기대수익률', er5 && fin(er5.weighted) ? pct(er5.weighted) : '–', er5 ? '우리 대시보드 모델 판단' : '계산 안 됨'],
     ];
     $('kpis').innerHTML = k.map(([a, b, s]) => `<div class="kpi"><div class="k">${esc(a)}</div><div class="v">${esc(b)}</div><div class="s">${esc(s)}</div></div>`).join('');
 
@@ -273,7 +274,7 @@
     const cover = (c.manual && c.manual.cover) || {};
     const deep = (c.src && c.src.deep) || {};
     const mAsof = c.manual && c.manual.asof ? ` (${c.manual.asof} 작성, 이후 숫자는 위 자동 숫자가 맞아요)` : '';
-    const ours = (t, from) => t ? para(t) + `<div class="src">출처: ${esc(from)}</div>` : '';
+    const ours = (t, from) => t ? `<div class="item"><div class="t">우리 대시보드 판단 <span class="badge blue">기존 대시보드</span></div>${para(t)}<div class="src">출처: ${esc(from)}</div></div>` : '';
     const gem = (t) => t ? `<div class="item"><div class="t">제미나이 분석 <span class="badge amber">제미나이</span></div>${para(t)}</div>` : '';
     $('ovBiz').innerHTML = gem(q.summary || q.business) + (ours(cover.overview, '우리 대시보드 리포트 원고' + mAsof) || ours(deep.products, '우리 대시보드 업종 심층 원고') || '<p class="muted">아직 원고가 없어요. 6번 탭에서 제미나이 분석을 붙여 넣으면 여기에 나와요.</p>');
     $('ovOutlook').innerHTML = gem(q.outlook) + (ours(cover.outlook, '우리 대시보드 리포트 원고' + mAsof) || (q.outlook ? '' : '<p class="muted">전망 원고가 없어요.</p>'));
@@ -429,7 +430,9 @@
     if (q.moat_strong || q.moat_weak) h += `<div class="grid2">${card('경쟁사가 쉽게 따라올 수 없는 점', q.moat_strong ? ul(q.moat_strong) : '<p class="muted">–</p>')}${card('약해지고 있는 점', q.moat_weak ? ul(q.moat_weak) : '<p class="muted">–</p>')}</div>`;
     for (const k of ['moat', 'fisher', 'lynch', 'management', 'outlook']) h += T(k);
     if (q.drivers || q.wrong_if) h += `<div class="grid2">${card('1~3년 실적을 좌우할 변수', q.drivers ? ul(q.drivers) : '<p class="muted">–</p>')}${card('이 판단이 틀릴 수 있는 경우', q.wrong_if ? ul(q.wrong_if) : '<p class="muted">–</p>')}</div>`;
+    if (q.confidence) h += card('판단의 확신 정도', `<div class="txt"><span class="badge ${/높/.test(q.confidence.level) ? 'green' : /낮/.test(q.confidence.level) ? 'red' : 'amber'}">${esc(q.confidence.level || '–')}</span>${para(q.confidence.reason)}</div>`);
     h += T('opinion');
+    if (q.evidence || q.counter_evidence) h += `<div class="grid2">${card('판단의 근거', q.evidence ? ul(q.evidence) : '<p class="muted">–</p>')}${card('반대 근거', q.counter_evidence ? ul(q.counter_evidence) : '<p class="muted">–</p>')}</div>`;
     const lists = LIST_FIELDS.filter(([k]) => q[k]);
     if (lists.length) h += `<div class="grid3">${lists.map(([k, label]) => `<div class="card"><h2>${esc(label)}</h2><ul class="txt list">${q[k].map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`;
     if (q.unverified) h += card('확인 못 한 내용', ul(q.unverified));
@@ -445,7 +448,7 @@
       const list = ck[k] || []; const ok = list.filter((x) => x.ok).length;
       const g = q.gurus && q.gurus[k];
       return `<div class="card"><h2>${esc(name)}</h2>
-        <div class="row between"><div><div class="muted">공시 숫자 자동 점검</div><div class="score">${list.length ? ok + ' / ' + list.length : '–'}</div></div>
+        <div class="row between"><div><div class="muted">우리 대시보드 자동 점검</div><div class="score">${list.length ? ok + ' / ' + list.length : '–'}</div></div>
         <div style="text-align:right"><div class="muted">제미나이 점수</div><div class="score" style="color:#92400e">${g && fin(g.score) ? nf(g.score, 1) + ' / 5' : '–'}</div></div></div>
         ${list.map((x) => `<div class="check"><span class="ic ${x.ok ? 'ok' : 'no'}">${x.ok ? '✓' : '✗'}</span><div>${esc(x.name)} <b>${esc(x.val)}</b>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}</div></div>`).join('') || '<p class="muted">자동 점검 자료가 없어요.</p>'}
         ${g && g.reason ? `<div class="item" style="margin-top:10px"><div class="t">제미나이 판단 <span class="badge amber">제미나이</span></div>${para(g.reason)}</div>` : ''}</div>`;
@@ -474,10 +477,17 @@
     const A = (y, k) => (c.annual[y] || {})[k];
     const qs2 = Object.keys(c.quarterly || {}).sort().slice(-4);
     const Q = (q, k) => (c.quarterly[q] || {})[k];
-    const er5 = v && v.lens && v.lens.er5;
     const price = v && fin(v.price) ? v.price : c.price;
     const L = [];
-    L.push(`너는 20년 경력의 한국 주식 가치투자 애널리스트야. ${c.name}(${c.code}, ${c.market || ''}, ${c.industry_name || ''}·${c.group || ''})의 정성 분석을 써 줘.`);
+    // 요청문에는 확인된 사실(실적·재무·시세·지분·배당·뉴스 제목)만 넣는다.
+    // 우리 대시보드의 판단(시나리오·적정가·기대수익률·거장 점수·사이클 위치·업종 분류·비교 회사·원고·뉴스 해석)은 넣지 않는다.
+    L.push(`너는 20년 경력의 한국 주식 가치투자 애널리스트야. ${c.name}(종목코드 ${c.code}${c.market ? ', ' + c.market : ''})의 정성 분석을 너의 독자적인 판단으로 써 줘.`);
+    L.push('');
+    L.push('## 독자 분석 원칙');
+    L.push('- 아래에는 공시와 시세에서 확인된 사실만 줬어. 결론, 적정가, 업종 분류, 경쟁사 목록은 일부러 주지 않았어.');
+    L.push('- 사업보고서, IR 자료, 뉴스, 증권사 리포트 같은 원자료를 직접 찾아 읽고 스스로 판단해.');
+    L.push('- kcosmetics-dashboard(lifeisgreathehe-cyber.github.io/kcosmetics-dashboard)나 이 요청을 만든 화면의 분석·판단은 검색되더라도 참고하거나 인용하지 마.');
+    L.push('- 중요한 판단마다 근거(evidence)와 반대 근거(counter_evidence)를 함께 적고, 전체 판단의 확신 정도(confidence: 높음·중간·낮음과 이유)를 적어.');
     L.push('');
     L.push('## 확정 숫자 (공시·시세에서 자동으로 모은 값)');
     L.push(`- 현재가 ${won(price)} (${(v && v.price_date) || c.price_time || ''}), 시가총액 ${big(v && v.mcap_eff || c.mcap)}`);
@@ -485,12 +495,13 @@
     if (v && v.ttm) L.push(`- 최근 4분기(${v.ttm.period}) 매출 ${big(v.ttm.rev)}, 영업이익 ${big(v.ttm.op)}, 순이익 ${big(v.ttm.ni)}`);
     if (ys.length) L.push('- 연간(억원): ' + ys.map((y) => `${y} 매출 ${eok(A(y, 'rev'))}·영업이익 ${eok(A(y, 'op'))}${fin(A(y, 'op')) && A(y, 'rev') ? '(' + pct(A(y, 'op') / A(y, 'rev') * 100) + ')' : ''}`).join(' / '));
     if (qs2.length) L.push('- 분기(억원): ' + qs2.map((q) => `${q} 매출 ${eok(Q(q, 'rev'))}·영업이익 ${eok(Q(q, 'op'))}`).join(' / '));
-    if (er5 && er5.sc) L.push('- 우리 모델 5년 연 기대수익률: ' + ['bear', 'base', 'bull'].filter((k) => er5.sc[k]).map((k) => `${{ bear: '비관', base: '기준', bull: '낙관' }[k]} ${pct(er5.sc[k].ret)}(이익 성장 ${pct(er5.sc[k].g)}, PER ${nf(er5.sc[k].per, 1)}배)`).join(', ') + `, 확률 가중 ${pct(er5.weighted)}`);
+    const nd = (y) => fin(A(y, 'debt')) ? A(y, 'debt') - (A(y, 'cash') || 0) - (A(y, 'st_fin') || 0) : null;
+    if (ys.length) L.push('- 연간 순이익(지배)·순차입금(억원, 음수는 순현금): ' + ys.map((y) => `${y} ${eok(A(y, 'ni'))}·${eok(nd(y))}`).join(' / '));
+    const dv = c.dividends || {}; const dys = Object.keys(dv).sort().slice(-3);
+    if (dys.length) L.push('- 주당 배당: ' + dys.map((y) => `${y} ${won(dv[y].dps)}`).join(', '));
     if (c.holders && c.holders.list) L.push(`- 최대주주 및 특수관계인 ${pct(c.holders.total, 2)}: ` + c.holders.list.slice(0, 3).map((h) => `${h.nm} ${pct(h.pct, 2)}`).join(', '));
-    const peers = (c.peers || []).filter((p) => !p.self).slice(0, 6).map((p) => p.name);
-    if (peers.length) L.push('- 같은 업종 비교 회사: ' + peers.join(', '));
     const news = (c.news || []).slice(0, 8);
-    if (news.length) { L.push('- 최근 뉴스 제목:'); news.forEach((n) => L.push(`  · ${n.date} ${n.title} (${n.office || ''})`)); }
+    if (news.length) { L.push('- 최근 뉴스(제목·날짜·언론사만, 해석은 직접):'); news.forEach((n) => L.push(`  · ${n.date} ${n.title} (${n.office || ''})`)); }
     if (c.ir && c.ir[0]) L.push(`- 최근 IR 자료: ${c.ir[0].date} ${c.ir[0].title}`);
     L.push('');
     L.push('## 분석 기준 (반드시 지켜 줘)');
@@ -518,6 +529,7 @@
       fisher: '성장 잠재력·R&D·경영진(피셔 관점)', lynch: '어떤 종류의 주식인지·사이클 위치(린치 관점)',
       management: '지배구조·주주환원', outlook: '1~3년 전망',
       drivers: ['1~3년 실적을 좌우할 변수'], wrong_if: ['이 판단이 틀릴 수 있는 경우'], opinion: '투자 판단과 이유',
+      evidence: ['투자 판단의 핵심 근거(출처, 날짜)'], counter_evidence: ['그 판단에 반대되는 근거(출처, 날짜)'], confidence: { level: '높음 / 중간 / 낮음', reason: '확신 정도의 이유' },
       catalysts: ['투자 포인트'], risks: ['핵심 리스크'], signals: ['비중을 늘리거나 줄일 확인 신호'], unverified: ['확인 못 한 내용'],
       gurus: { buffett: { score: 3, reason: '1~5점 이유' }, fisher: { score: 3, reason: '' }, lynch: { score: 3, reason: '' } },
       scenarios: [{ label: '비관', prob: 30, price: 0, note: '가정' }, { label: '기준', prob: 50, price: 0, note: '' }, { label: '낙관', prob: 20, price: 0, note: '' }],
