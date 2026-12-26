@@ -1,240 +1,158 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Deep Research Dashboard · Hybrid (No-API)</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- 외부 스크립트는 막고(저장소 안 파일만 실행), 데이터는 우리 대시보드·장중 시세 사본·Gemini API에서만 받음 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://lifeisgreathehe-cyber.github.io https://raw.githubusercontent.com https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>심층 기업분석 · 숫자는 자동, 정성 분석은 제미나이</title>
+<link rel="stylesheet" href="style.css">
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
-  <div class="max-w-6xl mx-auto px-4 py-6 space-y-5">
-    <!-- Header -->
-    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="row between wrapgap">
       <div>
-        <h1 class="text-2xl font-bold tracking-tight">Deep Research Dashboard</h1>
-        <p class="text-sm text-slate-400 mt-1">
-          정량 데이터(kcosmetics-dashboard JSON) + 정성 분석(JSON 주입) · 무료 API 429 오류 없음
-        </p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <span id="sync-badge" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">동기화 확인 중...</span>
-      </div>
-    </header>
-
-    <!-- Controls -->
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center gap-3">
-      <div class="flex items-center gap-2">
-        <label for="ticker-input" class="text-sm text-slate-300">종목코드/파일명</label>
-        <input id="ticker-input" type="text" value="005930"
-          class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm w-36 focus:outline-none focus:border-sky-500"
-          placeholder="예: 005930" />
-      </div>
-      <button id="btn-load-quant"
-        class="bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium px-3.5 py-1.5 rounded-lg transition">
-        정량 JSON 불러오기
-      </button>
-      <label class="bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-medium px-3.5 py-1.5 rounded-lg cursor-pointer transition">
-        정성 분석 JSON 파일
-        <input id="input-qual-file" type="file" accept=".json" class="hidden" />
-      </label>
-      <button id="btn-paste-qual"
-        class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-3.5 py-1.5 rounded-lg transition">
-        정성 분석 JSON 붙여넣기
-      </button>
-      <button id="btn-clear-qual"
-        class="bg-slate-800 hover:bg-rose-900/60 text-slate-300 text-sm px-3 py-1.5 rounded-lg transition ml-auto">
-        캐시 초기화
-      </button>
-    </section>
-
-    <!-- Status Bar -->
-    <div id="status-msg" class="text-xs text-slate-400 px-1"></div>
-
-    <!-- Main Grid -->
-    <main class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <!-- Quant Card -->
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
-          <h2 class="text-lg font-semibold text-sky-400">1. 정량 데이터 (Truth Layer)</h2>
-          <span id="quant-source" class="text-xs text-slate-400">대기 중</span>
+        <div class="badges">
+          <span class="badge blue">숫자: 우리 대시보드 자동 연동</span>
+          <span class="badge green">정성 분석: 제미나이</span>
+          <span id="syncBadge" class="badge gray">자료 확인 중…</span>
         </div>
-        <div id="quant-view" class="text-sm text-slate-300 space-y-2">
-          <p class="text-slate-500">종목코드를 입력하고 [정량 JSON 불러오기]를 눌러주세요.</p>
-        </div>
-      </section>
-
-      <!-- Qual Card -->
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
-          <h2 class="text-lg font-semibold text-emerald-400">2. 정성 분석 (3대 거장 · 시나리오)</h2>
-          <span id="qual-source" class="text-xs text-slate-400">미입력</span>
-        </div>
-        <div id="qual-view" class="text-sm text-slate-300 space-y-3">
-          <p class="text-slate-500">채팅에서 생성한 정성 분석 JSON을 파일로 불러오거나 붙여넣으면 즉시 표시됩니다.</p>
-        </div>
-      </section>
-    </main>
-
-    <!-- Scenario Valuation Table -->
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-      <h2 class="text-lg font-semibold text-amber-400 border-b border-slate-800 pb-2">3. Bear / Base / Bull 시나리오</h2>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm text-left border-collapse">
-          <thead>
-            <tr class="border-b border-slate-800 text-slate-400">
-              <th class="py-2 pr-4">구분</th>
-              <th class="py-2 pr-4">확률</th>
-              <th class="py-2 pr-4">적정가</th>
-              <th class="py-2">핵심 가정</th>
-            </tr>
-          </thead>
-          <tbody id="scenario-tbody" class="divide-y divide-slate-800/70">
-            <tr><td colspan="4" class="py-4 text-slate-500 text-center">정성 분석 JSON을 주입하면 시나리오가 자동 계산·표시됩니다.</td></tr>
-          </tbody>
-        </table>
+        <h1 id="title">기업을 골라 주세요</h1>
+        <p id="subtitle" class="muted"></p>
       </div>
-    </section>
+      <form id="searchForm" class="search" autocomplete="off">
+        <input id="searchInput" type="text" placeholder="종목명 또는 코드 (예: 삼성전자, 005930)" list="coList">
+        <datalist id="coList"></datalist>
+        <button type="submit" class="btn primary">열기</button>
+      </form>
+    </div>
+    <div id="recent" class="recent"></div>
+    <nav id="tabs" class="tabs">
+      <button data-tab="overview" class="active">1. 개요·지배구조</button>
+      <button data-tab="fin">2. 재무 10년</button>
+      <button data-tab="val">3. 사이클·가치평가</button>
+      <button data-tab="qual">4. 정성 분석(제미나이)</button>
+      <button data-tab="gurus">5. 3대 거장</button>
+      <button data-tab="gemini" class="accent">6. 제미나이 연결</button>
+      <button data-tab="src">7. 출처·기준</button>
+    </nav>
   </div>
+</header>
 
-  <script>
-    const $ = (id) => document.getElementById(id);
+<main class="wrap">
+  <div id="banner" class="banner hidden"></div>
+  <section id="kpis" class="kpis"></section>
 
-    function setStatus(msg) {
-      $('status-msg').textContent = msg;
-    }
+  <section id="p-overview" class="panel">
+    <div class="grid3">
+      <div class="card"><div class="lab blue">어떤 회사인가</div><div id="ovBiz" class="txt"></div></div>
+      <div class="card"><div class="lab green">전망</div><div id="ovOutlook" class="txt"></div></div>
+      <div class="card dark-l"><div class="lab">투자 판단</div><div id="ovOpinion" class="txt"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>최대주주·특수관계인 지분</h2><div id="ovHolders"></div></div>
+      <div class="card"><h2>최근 뉴스</h2><div id="ovNews"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>IR 자료·공시 원문</h2><div id="ovIr"></div></div>
+      <div class="card"><h2>배당</h2><div id="ovDiv"></div></div>
+    </div>
+  </section>
 
-    async function loadSyncMeta() {
-      try {
-        const res = await fetch(`./data/kcosmetics/_sync_meta.json?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error();
-        const meta = await res.json();
-        $('sync-badge').textContent = `최근 동기화: ${meta.syncedAt?.slice(0, 16).replace('T', ' ')} UTC`;
-      } catch {
-        $('sync-badge').textContent = '동기화 대기 (Actions 실행 필요)';
-      }
-    }
+  <section id="p-fin" class="panel hidden">
+    <div class="grid2">
+      <div class="card"><h2>연간 매출·영업이익(억원)과 영업이익률</h2><div class="chart"><canvas id="chAnnual"></canvas></div></div>
+      <div class="card"><h2>분기 매출·영업이익(억원)</h2><div class="chart"><canvas id="chQuarter"></canvas></div></div>
+    </div>
+    <div class="card"><h2>월말 주가 (로그 눈금)</h2><div class="chart tall"><canvas id="chPrice"></canvas></div></div>
+    <div class="card">
+      <div class="row between"><h2>재무 표 (연결, 억원)</h2>
+        <div class="seg" id="finSeg"><button data-f="annual" class="on">연간</button><button data-f="quarter">분기</button><button data-f="cash">현금흐름·순차입</button></div>
+      </div>
+      <div id="finTable" class="tablewrap"></div>
+      <p class="note">순차입금 = 차입금(리스 제외) − 현금 − 단기금융상품. FCF = 영업활동현금흐름 − 유형자산 투자. 공시(DART) 숫자를 우리 대시보드가 매일 모은 그대로 보여 줘요.</p>
+    </div>
+  </section>
 
-    async function loadQuant(ticker) {
-      const candidates = [
-        `./data/kcosmetics/${ticker}.json`,
-        `./data/market/${ticker}.json`,
-        `./data/dart/${ticker}.json`
-      ];
-      for (const path of candidates) {
-        try {
-          const res = await fetch(`${path}?t=${Date.now()}`, { cache: 'no-store' });
-          if (res.ok) {
-            const data = await res.json();
-            $('quant-source').textContent = path;
-            renderQuant(data);
-            setStatus(`정량 데이터 로드 완료 (${path})`);
-            return;
-          }
-        } catch {}
-      }
-      $('quant-source').textContent = '파일 없음';
-      $('quant-view').innerHTML = `<p class="text-amber-400"><code>${ticker}.json</code>을 찾지 못했습니다. Actions 동기화 후 파일명을 확인하세요.</p>`;
-      setStatus(`정량 JSON 없음: ${ticker}`);
-    }
+  <section id="p-val" class="panel hidden">
+    <div class="grid2">
+      <div class="card"><h2>5년 기대수익률 시나리오 <span class="badge blue">자동 계산</span></h2><div id="valScen"></div></div>
+      <div class="card"><h2>직접 가정해 보기</h2><div id="valSim"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>과거 이익률 충격과 회복</h2><div class="chart"><canvas id="chShock"></canvas></div><div id="valShock" class="note"></div></div>
+      <div class="card"><h2>매출 성장률 × 매출총이익률 민감도 (영업이익, 억원)</h2><div id="valSens" class="tablewrap"></div></div>
+    </div>
+    <div class="card"><h2>제미나이 시나리오 <span class="badge amber">제미나이 추정</span></h2><div id="valGem"></div></div>
+  </section>
 
-    function renderQuant(data) {
-      const entries = Object.entries(data).slice(0, 20);
-      if (!entries.length) {
-        $('quant-view').innerHTML = '<p class="text-slate-500">표시할 필드가 없습니다.</p>';
-        return;
-      }
-      $('quant-view').innerHTML = entries.map(([k, v]) => `
-        <div class="flex justify-between gap-4 border-b border-slate-800/60 py-1.5">
-          <span class="text-slate-400">${k}</span>
-          <span class="font-mono text-slate-100 text-right break-all">${typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : v}</span>
+  <section id="p-qual" class="panel hidden">
+    <div id="qualHead" class="note"></div>
+    <div id="qualBody"></div>
+  </section>
+
+  <section id="p-gurus" class="panel hidden">
+    <p class="note">왼쪽 칸은 공시 숫자로 자동 채점한 결과예요. 오른쪽 칸은 제미나이가 정성적으로 매긴 점수이고, 붙여 넣은 분석이 있을 때만 나와요.</p>
+    <div id="guruBody" class="grid3"></div>
+  </section>
+
+  <section id="p-gemini" class="panel hidden">
+    <div class="grid2">
+      <div class="card">
+        <h2>① 요청문 복사 → 제미나이 채팅에 붙여넣기</h2>
+        <p class="txt">이 회사의 최신 숫자(실적·시세·가치평가·뉴스 제목)와 답변 양식이 들어간 요청문이에요. 제미나이는 이 숫자를 바꾸지 않고, 사업을 이해할 수 있게 설명하는 정성 분석만 JSON으로 돌려줘요.</p>
+        <div class="row gap"><button id="btnCopyPrompt" class="btn primary">요청문 복사</button><button id="btnShowPrompt" class="btn">요청문 보기</button></div>
+        <textarea id="promptBox" class="mono hidden" readonly rows="14"></textarea>
+      </div>
+      <div class="card">
+        <h2>② 제미나이 답변 붙여넣기</h2>
+        <p class="txt">제미나이 답변을 통째로 붙여 넣어도 돼요. 앞뒤 설명이나 ```json 표시는 자동으로 떼어 내요.</p>
+        <textarea id="pasteBox" class="mono" rows="10" placeholder='{"schema":"dr-qual-1","ticker":"005930", ...}'></textarea>
+        <div class="row gap wrapgap">
+          <button id="btnApply" class="btn green">적용</button>
+          <label class="btn">파일 불러오기<input id="fileIn" type="file" accept=".json,application/json" hidden></label>
+          <button id="btnDownload" class="btn">파일로 내려받기</button>
+          <button id="btnClear" class="btn danger">이 브라우저에서 지우기</button>
         </div>
-      `).join('');
-    }
+        <div id="pasteMsg" class="msg"></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>다른 기기에서도 보이게 하기</h2>
+        <ol class="txt list">
+          <li>위에서 <b>파일로 내려받기</b>를 누르면 <code>종목코드.json</code> 파일이 생겨요.</li>
+          <li>GitHub의 이 저장소 <a href="https://github.com/lifeisgreathehe-cyber/deep-research-dashboard/tree/main/qual" target="_blank" rel="noopener noreferrer">qual 폴더</a>에서 <b>Add file → Upload files</b>로 그 파일을 올리고 <b>Commit changes</b>를 눌러요.</li>
+          <li>1~2분 뒤부터 어느 기기에서 열어도 그 분석이 보여요. 이 브라우저에 붙여 넣은 것이 더 최근이면 그쪽을 먼저 보여 줘요.</li>
+        </ol>
+        <p class="note">이 저장소는 공개라 올린 분석은 누구나 볼 수 있어요. 키나 개인 정보는 넣지 마세요.</p>
+      </div>
+      <div class="card">
+        <h2>(선택) Gemini API로 바로 만들기</h2>
+        <p class="txt">채팅 대신 이 화면에서 바로 요청할 수도 있어요. 키는 Google(generativelanguage.googleapis.com)로만 보내고, 기본으로는 이 탭을 닫으면 잊어요.</p>
+        <input id="gemKey" type="password" class="inp" placeholder="Gemini API 키 (AIza…)" autocomplete="off">
+        <label class="chk"><input id="gemRemember" type="checkbox"> 이 브라우저에 기억하기 <span class="muted">(같은 github.io 주소의 다른 페이지도 읽을 수 있어 권하지 않아요)</span></label>
+        <div class="row gap"><button id="btnGemRun" class="btn primary">제미나이로 정성 분석 만들기</button><button id="btnGemForget" class="btn danger">키 지우기</button></div>
+        <div id="gemMsg" class="msg"></div>
+      </div>
+    </div>
+  </section>
 
-    function saveAndRenderQual(ticker, obj) {
-      localStorage.setItem(`dr_qual_${ticker}`, JSON.stringify(obj));
-      $('qual-source').textContent = `로컬 캐시 (${obj.name || ticker})`;
-      renderQual(obj);
-      setStatus(`정성 분석 JSON 반영 완료 (${obj.name || ticker})`);
-    }
-
-    function renderQual(obj) {
-      const sections = [
-        ['요약', obj.summary],
-        ['경제적 해자 (버핏)', obj.moat],
-        ['성장성·R&D (피셔)', obj.fisher],
-        ['사이클·타이밍 (린치)', obj.lynch],
-        ['핵심 리스크', obj.risks]
-      ].filter(([, val]) => val);
-
-      $('qual-view').innerHTML = sections.length
-        ? sections.map(([label, val]) => `
-            <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
-              <div class="text-xs font-semibold text-emerald-400 mb-1">${label}</div>
-              <div class="text-slate-200 leading-relaxed whitespace-pre-line">${val}</div>
-            </div>
-          `).join('')
-        : `<pre class="text-xs bg-slate-950 p-3 rounded overflow-x-auto">${JSON.stringify(obj, null, 2)}</pre>`;
-
-      const sc = obj.scenarios || [];
-      if (sc.length) {
-        $('scenario-tbody').innerHTML = sc.map((s) => `
-          <tr>
-            <td class="py-2 pr-4 font-semibold">${s.label || ''}</td>
-            <td class="py-2 pr-4">${s.prob ?? ''}%</td>
-            <td class="py-2 pr-4 font-mono">${s.price ?? ''}</td>
-            <td class="py-2 text-slate-300">${s.note || ''}</td>
-          </tr>
-        `).join('');
-      }
-    }
-
-    $('btn-load-quant').addEventListener('click', () => {
-      const ticker = $('ticker-input').value.trim();
-      if (!ticker) return;
-      loadQuant(ticker);
-      const cached = localStorage.getItem(`dr_qual_${ticker}`);
-      if (cached) {
-        try { renderQual(JSON.parse(cached)); $('qual-source').textContent = '로컬 캐시'; } catch {}
-      }
-    });
-
-    $('input-qual-file').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const obj = JSON.parse(await file.text());
-        const ticker = obj.ticker || $('ticker-input').value.trim();
-        $('ticker-input').value = ticker;
-        saveAndRenderQual(ticker, obj);
-      } catch (err) {
-        setStatus(`JSON 파싱 오류: ${err.message}`);
-      }
-    });
-
-    $('btn-paste-qual').addEventListener('click', () => {
-      const raw = prompt('채팅에서 받은 정성 분석 JSON을 붙여넣으세요.');
-      if (!raw) return;
-      try {
-        const obj = JSON.parse(raw);
-        const ticker = obj.ticker || $('ticker-input').value.trim();
-        $('ticker-input').value = ticker;
-        saveAndRenderQual(ticker, obj);
-      } catch (err) {
-        setStatus(`JSON 파싱 오류: ${err.message}`);
-      }
-    });
-
-    $('btn-clear-qual').addEventListener('click', () => {
-      const ticker = $('ticker-input').value.trim();
-      localStorage.removeItem(`dr_qual_${ticker}`);
-      $('qual-source').textContent = '미입력';
-      $('qual-view').innerHTML = '<p class="text-slate-500">캐시가 삭제되었습니다.</p>';
-      $('scenario-tbody').innerHTML = '<tr><td colspan="4" class="py-4 text-slate-500 text-center">정성 분석 JSON을 주입하면 시나리오가 자동 계산·표시됩니다.</td></tr>';
-      setStatus(`캐시 삭제 완료: ${ticker}`);
-    });
-
-    loadSyncMeta();
-  </script>
+  <section id="p-src" class="panel hidden">
+    <div class="card"><h2>숫자는 어디서 오나요</h2><div id="srcTable" class="tablewrap"></div></div>
+    <div class="card"><h2>원칙</h2>
+      <ul class="txt list">
+        <li>실적·시세·지분·배당·가치평가 숫자는 모두 우리 대시보드(kcosmetics-dashboard)가 자동으로 모은 공개 파일을 읽어요. 이 저장소는 DART·KOSIS를 직접 부르지 않아 하루 호출 한도를 나눠 쓰지 않아요.</li>
+        <li>제미나이 분석에 들어 있는 숫자는 화면의 자동 숫자를 덮어쓰지 않고, 언제나 <span class="badge amber">제미나이 추정</span> 표시와 함께 따로 보여 줘요.</li>
+        <li>붙여 넣은 글은 모두 글자로만 보여 줘요. HTML이나 스크립트가 들어 있어도 실행되지 않아요.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer class="wrap foot muted">개인 리서치용 화면이에요. 투자 판단 전에 공시 원문을 꼭 함께 확인하세요.</footer>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
