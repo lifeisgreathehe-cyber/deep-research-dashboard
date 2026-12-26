@@ -1110,21 +1110,34 @@ SESO 기업분석 리포트의 7단계 분석틀(개요·지배구조, 사업·�
       const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
       if (listRes.ok) {
         const listJson = await listRes.json();
-        const validModels = (listJson.models || []).filter(m =>
-          (m.supportedGenerationMethods || []).includes('generateContent') &&
-          m.name && m.name.includes('gemini') && !m.name.includes('embedding') && !m.name.includes('vision')
-        );
+        const blockedKeywords = ['tts', 'audio', 'image', 'imagen', 'veo', 'embedding', 'vision', 'aqa', 'live', 'robotics', 'computer-use', 'deep-research'];
+        const validModels = (listJson.models || []).filter(m => {
+          const n = (m.name || '').toLowerCase();
+          return (m.supportedGenerationMethods || []).includes('generateContent') &&
+            n.includes('gemini') &&
+            !blockedKeywords.some(k => n.includes(k));
+        });
         const preferred = [
           'gemini-2.5-flash',
           'gemini-2.5-pro',
           'gemini-2.0-flash',
           'gemini-flash-latest',
-          'gemini-1.5-flash'
+          'gemini-pro-latest',
+          'gemini-1.5-flash',
+          'gemini-1.5-pro'
         ];
         let found = null;
+        // 1순위: 정확히 일치하는 모델명 우선 선택
         for (const p of preferred) {
-          found = validModels.find(m => m.name.endsWith('/' + p) || m.name.includes(p));
+          found = validModels.find(m => m.name === 'models/' + p);
           if (found) break;
+        }
+        // 2순위: 부분 일치 (tts/audio 등이 이미 제외된 안전한 텍스트 모델만 대상)
+        if (!found) {
+          for (const p of preferred) {
+            found = validModels.find(m => m.name.includes(p));
+            if (found) break;
+          }
         }
         if (!found && validModels.length > 0) {
           found = validModels.find(m => m.name.includes('flash')) || validModels[0];
