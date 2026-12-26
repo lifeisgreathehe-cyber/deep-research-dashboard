@@ -166,20 +166,41 @@
     }
     return out;
   }
+  // 문자열 안에 이스케이프 없이 들어간 큰따옴표를 고친다. 따옴표 뒤에 , } ] : 가 오면 문자열 끝, 아니면 글 안의 따옴표로 본다.
+  function fixQuotes(s) {
+    let out = '', inStr = false, escp = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (!inStr) { if (ch === '"') inStr = true; out += ch; continue; }
+      if (escp) { escp = false; out += ch; continue; }
+      if (ch === '\\') { escp = true; out += ch; continue; }
+      if (ch === '"') {
+        let j = i + 1; while (j < s.length && /\s/.test(s[j])) j++;
+        const nx = s[j];
+        const end = nx === undefined || nx === '}' || nx === ']' || nx === ':' || (nx === ',' && /^,\s*["{\[\]}0-9tfn-]/.test(s.slice(j)));
+        if (end) { inStr = false; out += ch; } else out += '\\"';
+        continue;
+      }
+      if (ch === '\n') { out += '\\n'; continue; }
+      out += ch;
+    }
+    return out;
+  }
   function extractJson(raw) {
     let s = String(raw || '').replace(/^\uFEFF/, '').trim();
     const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i); if (fence) s = fence[1].trim();
     const a = s.indexOf('{'), b = s.lastIndexOf('}');
-    if (a >= 0 && b <= a) return { err: 'JSON이 중간에 잘렸어요({ 로 시작했는데 } 로 끝나지 않아요). 제미나이 답변을 끝까지 복사했는지 확인하거나, "JSON만 다시 보내줘"라고 해 주세요.' };
+    if (a >= 0 && b <= a) return { err: 'JSON이 중간에 잘렸어요({ 로 시작했는데 } 로 끝나지 않아요). 지금 요청문은 JSON이 아니라 @@섹션 표식으로 답을 받아요. 새로고침한 뒤 P1 복사로 요청문을 새로 복사해 제미나이 새 채팅에 붙여 넣어 주세요.' };
     if (a < 0) return { err: '중괄호 { } 로 된 JSON을 찾지 못했어요. 제미나이 답변 중 { 로 시작해 } 로 끝나는 부분을 붙여 넣어 주세요.' };
     s = s.slice(a, b + 1);
     try { return { obj: JSON.parse(s) }; } catch (e1) {
       const fixed = repairStrings(s.replace(/[\u201C\u201D]/g, '"')).replace(/,\s*([}\]])/g, '$1');
       try { return { obj: JSON.parse(fixed), fixedNote: '글 안의 줄바꿈, 둥근 따옴표(“ ”), 끝의 쉼표를 자동으로 고쳐서 읽었어요.' }; } catch (e2) {
+        try { return { obj: JSON.parse(fixQuotes(fixed)), fixedNote: '글 안에 그대로 들어간 큰따옴표(")와 줄바꿈을 자동으로 고쳐서 읽었어요.' }; } catch (e3) {}
         const pos = (String(e1.message).match(/position (\d+)/) || [])[1];
         let where = '';
         if (pos) { const p = +pos; where = `\n문제 위치 근처: …${s.slice(Math.max(0, p - 30), p + 30).replace(/\s+/g, ' ')}…`; }
-        return { err: 'JSON 형식이 맞지 않아요. 글 안에 큰따옴표(")가 그대로 들어갔거나, 따옴표가 빠졌거나, 글이 중간에 잘렸을 수 있어요. 제미나이에게 "글 안의 큰따옴표는 「 」로 바꿔서 JSON 전체를 다시 보내줘"라고 하면 대부분 해결돼요.' + where };
+        return { err: 'JSON 형식이 맞지 않아 읽지 못했어요. 지금 요청문은 JSON이 아니라 @@섹션 표식으로 답을 받아요. 이 화면을 새로고침한 뒤 표에서 P1 복사를 눌러 요청문을 새로 복사하고, 제미나이 새 채팅에 붙여 넣어 주세요. 답이 @@DRQ2로 시작하면 맞게 온 거예요.' + where };
       }
     }
   }
@@ -751,6 +772,8 @@
   function parseMarked(raw) {
     let s = String(raw || '').replace(/^\uFEFF/, '').replace(/\r/g, '');
     s = s.replace(/^```[a-z]*\s*$/gim, '');
+    // 제미나이 화면에서 복사하면 표식 앞뒤에 #·*·>·\ 가 붙기도 한다: '### **@@섹션 …**' → '@@섹션 …'
+    s = s.replace(/\\@/g, '@').replace(/^[ \t>#*_`]*@@[ \t]*(DRQ2|섹션|해당[ \t]*없음|데이터|끝)(.*)$/gim, (m, k, rest) => '@@' + k + rest.replace(/[*_`]+\s*$/, '').replace(/^\s*[*_`]+/, ' '));
     if (!/^\s*@@\s*섹션/m.test(s)) return null;
     const o = { sections: [] }; const warn = [];
     const hd = s.match(/@@\s*DRQ2([^\n]*)/i);
