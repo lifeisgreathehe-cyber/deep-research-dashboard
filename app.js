@@ -17,8 +17,13 @@
   const qs = new URLSearchParams(location.search);
   const BASE = (isLocal && qs.get('base')) ? qs.get('base')
     : (location.hostname === 'lifeisgreathehe-cyber.github.io' ? '/kcosmetics-dashboard/' : PAGES);
-  const LS = 'drd:';                       // 이 화면의 저장값 이름 앞머리(우리 대시보드 저장값과 겹치지 않게)
-  const DEFAULT_CODES = ['002350', '102710', '014830', '005930'];
+  // 같은 화면을 다른 정성 분석 출처로 쓰는 별도 대시보드(예: claude/)는 페이지에서 window.DR_CFG를 먼저 정한다.
+  // auto: 붙여넣기 없이 그 폴더의 qual/<코드>.json만 읽음(이 브라우저 저장값을 쓰지 않음).
+  const CFG = window.DR_CFG || {};
+  const WHO = CFG.who || '제미나이';          // 정성 분석을 쓴 쪽 이름(화면 표시용)
+  const AUTO = !!CFG.auto;
+  const LS = CFG.ls || 'drd:';             // 이 화면의 저장값 이름 앞머리(우리 대시보드 저장값과 겹치지 않게)
+  const DEFAULT_CODES = CFG.codes || ['002350', '102710', '014830', '005930'];
   const SCHEMA = 'dr-qual-1';
   const SCHEMA2 = 'dr-qual-2';            // 6부 나눠 받기(섹션별 긴 글)
 
@@ -128,8 +133,8 @@
 
   // ---------- 정성 분석 저장·공유 ----------
   async function loadQual(code) {
-    let local = lsGet('qual:' + code);
-    if (!local) { // 예전 첫 화면(dr_qual_<코드>)에 붙여 넣은 것 옮기기
+    let local = AUTO ? null : lsGet('qual:' + code);
+    if (!local && !AUTO) { // 예전 첫 화면(dr_qual_<코드>)에 붙여 넣은 것 옮기기
       try {
         const old = localStorage.getItem('dr_qual_' + code);
         if (old) { const r = normalize(old, code); if (r.data) { local = { saved_at: new Date().toISOString(), data: r.data }; lsSet('qual:' + code, local); } }
@@ -139,7 +144,7 @@
     try {
       const raw = await J('qual/' + code + '.json?v=' + H()); const r = normalize(JSON.stringify(raw), code); if (r.data) shared = { saved_at: raw.saved_at || raw.asof || '', data: r.data }; } catch (e) {}
     if (local && (!shared || String(local.saved_at) >= String(shared.saved_at))) { S.qual = local.data; S.qualSrc = '이 브라우저에 붙여 넣은 분석 · ' + String(local.saved_at).slice(0, 16).replace('T', ' '); }
-    else if (shared) { S.qual = shared.data; S.qualSrc = '저장소 공유본(qual/' + code + '.json)' + (shared.saved_at ? ' · ' + String(shared.saved_at).slice(0, 16).replace('T', ' ') : ''); }
+    else if (shared) { S.qual = shared.data; S.qualSrc = (AUTO ? WHO + ' 작성 원고(' + (CFG.dir || '') + 'qual/' : '저장소 공유본(qual/') + code + '.json)' + (shared.saved_at ? ' · ' + String(shared.saved_at).slice(0, 16).replace('T', ' ') : ''); }
     else { S.qual = null; S.qualSrc = ''; }
   }
 
@@ -285,6 +290,18 @@
   }
 
   // ---------- 그리기 ----------
+  // 자동 원고 화면(claude/): 작성 안내와 원고가 있는 회사 목록
+  function queueNote() {
+    const qu = S.queue; const name = (meta(S.code) || {}).name || S.code;
+    const done = new Set((qu && qu.done) || []); const order = ((qu && qu.order) || []).filter((c) => !done.has(c)); const i = order.indexOf(S.code);
+    return `${name}의 ${WHO} 정성 분석은 아직 쓰지 않았어요.` + (i >= 0 ? ` 다음 작성 목록 ${i + 1}번째예요.` : '') + ' 나머지 화면의 숫자는 지금도 자동으로 나와요.';
+  }
+  function renderDone() {
+    const el = $('doneList'); if (!el || !S.queue) return;
+    const done = S.queue.done || [];
+    el.innerHTML = done.length ? `<span class="muted">${WHO} 원고가 있는 회사 ${done.length}개:</span>` + done.map((c) => `<button data-code="${esc(c)}">${esc((meta(c) || {}).name || c)}</button>`).join('') : '';
+  }
+
   function renderAll() {
     const c = S.c, v = S.v;
     const m = meta(S.code) || {};
@@ -320,9 +337,9 @@
     const deep = (c.src && c.src.deep) || {};
     const mAsof = c.manual && c.manual.asof ? ` (${c.manual.asof} 작성, 이후 숫자는 위 자동 숫자가 맞아요)` : '';
     const ours = (t, from) => t ? `<div class="item"><div class="t">우리 대시보드 판단 <span class="badge blue">기존 대시보드</span></div>${para(t)}<div class="src">출처: ${esc(from)}</div></div>` : '';
-    const gem = (t) => t ? `<div class="item"><div class="t">제미나이 분석 <span class="badge amber">제미나이</span></div>${para(t)}</div>` : '';
+    const gem = (t) => t ? `<div class="item"><div class="t">${WHO} 분석 <span class="badge amber">${WHO}</span></div>${para(t)}</div>` : '';
     const sec = (id, n) => q.sections && q.sections[id] && q.sections[id].body ? DRReport.plain(q.sections[id].body, n) : '';
-    $('ovBiz').innerHTML = gem(q.summary || sec('one_page', 700) || q.business) + (ours(cover.overview, '우리 대시보드 리포트 원고' + mAsof) || ours(deep.products, '우리 대시보드 업종 심층 원고') || '<p class="muted">아직 원고가 없어요. 6번 탭에서 제미나이 분석을 붙여 넣으면 여기에 나와요.</p>');
+    $('ovBiz').innerHTML = gem(q.summary || sec('one_page', 700) || q.business) + (ours(cover.overview, '우리 대시보드 리포트 원고' + mAsof) || ours(deep.products, '우리 대시보드 업종 심층 원고') || (AUTO ? `<p class="muted">아직 ${WHO} 원고가 없어요.</p>` : '<p class="muted">아직 원고가 없어요. 6번 탭에서 제미나이 분석을 붙여 넣으면 여기에 나와요.</p>'));
     const gOut = q.outlook || sec('outlook_factors', 700), gOp = q.opinion || sec('conclusion', 700);
     $('ovOutlook').innerHTML = gem(gOut) + (ours(cover.outlook, '우리 대시보드 리포트 원고' + mAsof) || (gOut ? '' : '<p class="muted">전망 원고가 없어요.</p>'));
     $('ovOpinion').innerHTML = gem(gOp) + (ours(cover.opinion, '우리 대시보드 리포트 원고' + mAsof) || (gOp ? '' : '<p class="muted">투자 판단 원고가 없어요.</p>'));
@@ -535,13 +552,14 @@
     $('valSens').innerHTML = se && se.grid ? `<table><thead><tr><th>매출 성장 \\ 매출총이익률</th>${se.ms.map((m) => `<th>${pct(m)}</th>`).join('')}</tr></thead><tbody>${se.gs.map((g, i) => `<tr><td>${pct(g)}</td>${se.grid[i].map((x) => `<td>${eok(x)}</td>`).join('')}</tr>`).join('')}</tbody></table><p class="note">최근 4분기 매출 ${big(se.base_rev)}, 판관비 ${big(se.sga)} 기준으로 1년 뒤 영업이익을 계산했어요.</p>` : '<p class="muted">민감도 자료가 없어요.</p>';
     // 제미나이 시나리오(별도 표시)
     const gs = q.scenarios || [];
-    $('valGem').innerHTML = gs.length ? `<table><thead><tr><th>시나리오</th><th>확률</th><th>적정가</th><th class="l">핵심 가정</th></tr></thead><tbody>${gs.map((s) => `<tr class="est"><td>${esc(s.label)}</td><td>${fin(s.prob) ? pct(s.prob, 0) : '–'}</td><td>${fin(s.price) ? won(s.price) : '–'}${fin(s.price) && fin(price) ? ` <span class="muted">(${pct((s.price / price - 1) * 100, 0)})</span>` : ''}</td><td class="l">${esc(s.note)}</td></tr>`).join('')}</tbody></table><p class="note">제미나이가 낸 숫자예요. 위의 자동 계산과 다를 수 있고, 자동 숫자를 바꾸지 않아요.</p>` : '<p class="muted">제미나이 분석에 시나리오가 없어요.</p>';
+    $('valGem').innerHTML = gs.length ? `<table><thead><tr><th>시나리오</th><th>확률</th><th>적정가</th><th class="l">핵심 가정</th></tr></thead><tbody>${gs.map((s) => `<tr class="est"><td>${esc(s.label)}</td><td>${fin(s.prob) ? pct(s.prob, 0) : '–'}</td><td>${fin(s.price) ? won(s.price) : '–'}${fin(s.price) && fin(price) ? ` <span class="muted">(${pct((s.price / price - 1) * 100, 0)})</span>` : ''}</td><td class="l">${esc(s.note)}</td></tr>`).join('')}</tbody></table><p class="note">${WHO}가 낸 숫자예요. 위의 자동 계산과 다를 수 있고, 자동 숫자를 바꾸지 않아요.</p>` : `<p class="muted">${WHO} 분석에 시나리오가 없어요.</p>`;
   }
 
   function renderQual() {
     const q = S.qual;
+    if (!q && AUTO) { $('qualHead').innerHTML = esc(queueNote()); $('qualBody').innerHTML = ''; return; }
     if (!q) { $('qualHead').innerHTML = '아직 붙여 넣은 제미나이 분석이 없어요. <b>6. 제미나이 연결</b> 탭에서 부별 요청문을 복사해 제미나이에 붙여 넣고, 답을 다시 붙여 넣어 주세요.'; $('qualBody').innerHTML = ''; return; }
-    $('qualHead').innerHTML = `<span class="badge amber">제미나이 분석</span> ${esc(S.qualSrc)}${q.asof ? ' · 작성 기준일 ' + esc(q.asof) : ''}${q.model ? ' · ' + esc(q.model) : ''}`;
+    $('qualHead').innerHTML = `<span class="badge amber">${WHO} 분석</span> ${esc(S.qualSrc)}${q.asof ? ' · 작성 기준일 ' + esc(q.asof) : ''}${q.model ? ' · ' + esc(q.model) : ''}`;
     const card = (label, inner, id) => `<div class="card"${id ? ` id="${id}"` : ''}><h2>${esc(label)}</h2>${inner}</div>`;
     const ul = (l) => `<ul class="txt list">${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
     const B = {
@@ -554,7 +572,7 @@
       evidence: () => q.evidence || q.counter_evidence ? `<div class="grid2">${card('판단의 근거', q.evidence ? ul(q.evidence) : '<p class="muted">–</p>')}${card('반대 근거', q.counter_evidence ? ul(q.counter_evidence) : '<p class="muted">–</p>')}</div>` : '',
       lists: () => { const l = LIST_FIELDS.filter(([k]) => q[k]); return l.length ? `<div class="grid3">${l.map(([k, label]) => card(label, ul(q[k]))).join('')}</div>` : ''; },
       unverified: () => q.unverified ? card('확인 못 한 내용', ul(q.unverified)) : '',
-      sources: () => q.sources && q.sources.length ? card(`제미나이가 밝힌 출처 (${q.sources.length}개)`, `<ul class="txt list">${q.sources.map((x) => `<li>${x.date ? `<span class="muted">${esc(x.date)}</span> ` : ''}${link(x.url, x.title || x.url)}</li>`).join('')}</ul>`) : '',
+      sources: () => q.sources && q.sources.length ? card(`${WHO}가 밝힌 출처 (${q.sources.length}개)`, `<ul class="txt list">${q.sources.map((x) => `<li>${x.date ? `<span class="muted">${esc(x.date)}</span> ` : ''}${link(x.url, x.title || x.url)}</li>`).join('')}</ul>`) : '',
     };
     let h = '';
     if (q.sections) {
@@ -563,7 +581,7 @@
       const ys = Object.keys(c.annual || {}).sort().slice(-6); const A = (y, k) => (c.annual[y] || {})[k];
       const dv = c.dividends || {};
       const cover = {
-        name: c.name, code: c.code, date: q.asof || '', headline: q.headline || '',
+        name: c.name, code: c.code, date: q.asof || '', headline: q.headline || '', by: WHO,
         summary: q.summary || (q.sections.one_page && q.sections.one_page.body ? DRReport.plain(q.sections.one_page.body, 600) : ''),
         stats: [['현재가', won(v.price || c.price)], ['시가총액', big(v.mcap_eff || c.mcap)], ['PER(최근 4분기)', fin(v.per) ? nf(v.per, 1) + '배' : '–'], ['PBR', fin(v.pbr) ? nf(v.pbr, 2) + '배' : '–'],
           ['ROE(최근 4분기)', pct(v.roe)], ['순현금', big(v.net_cash)], ['배당수익률', v.metrics ? pct(v.metrics.div_yield, 2) : '–']].filter((x) => x[1] !== '–'),
@@ -588,6 +606,7 @@
 
   // 6번 탭: 부별 요청문 표와 받은 상태
   function renderParts() {
+    if (!$('partsTable')) return;  // 붙여넣기 탭이 없는 화면(claude/)
     const q = S.qual && S.qual.sections ? S.qual : null;
     const ps = partStatus(q);
     const cell = (n, cls, t) => n ? `<span class="badge ${cls}">${t} ${n}</span> ` : '';
@@ -617,9 +636,9 @@
       const g = q.gurus && q.gurus[k];
       return `<div class="card"><h2>${esc(name)}</h2>
         <div class="row between"><div><div class="muted">우리 대시보드 자동 점검</div><div class="score">${list.length ? ok + ' / ' + list.length : '–'}</div></div>
-        <div style="text-align:right"><div class="muted">제미나이 점수</div><div class="score" style="color:#92400e">${g && fin(g.score) ? nf(g.score, 1) + ' / 5' : '–'}</div></div></div>
+        <div style="text-align:right"><div class="muted">${WHO} 점수</div><div class="score" style="color:#92400e">${g && fin(g.score) ? nf(g.score, 1) + ' / 5' : '–'}</div></div></div>
         ${list.map((x) => `<div class="check"><span class="ic ${x.ok ? 'ok' : 'no'}">${x.ok ? '✓' : '✗'}</span><div>${esc(x.name)} <b>${esc(x.val)}</b>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}</div></div>`).join('') || '<p class="muted">자동 점검 자료가 없어요.</p>'}
-        ${g && g.reason ? `<div class="item" style="margin-top:10px"><div class="t">제미나이 판단 <span class="badge amber">제미나이</span></div>${para(g.reason)}</div>` : ''}</div>`;
+        ${g && g.reason ? `<div class="item" style="margin-top:10px"><div class="t">${WHO} 판단 <span class="badge amber">${WHO}</span></div>${para(g.reason)}</div>` : ''}</div>`;
     }).join('');
   }
 
@@ -952,34 +971,37 @@
     document.querySelectorAll('main .panel').forEach((p) => p.classList.toggle('hidden', p.id !== 'p-' + t));
     try { history.replaceState(null, '', location.search + '#' + t); } catch (e) {}
   }
+  function on(id, ev, fn) { const el = $(id); if (el) el.addEventListener(ev, fn); }  // 없는 칸은 건너뜀
   function bind() {
     ['epsT', 'epsQ'].forEach((id) => $(id).addEventListener('change', () => { if (S.c) renderCharts(); }));
-    $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) switchTab(b.dataset.tab); });
-    $('recent').addEventListener('click', (e) => { const b = e.target.closest('button[data-code]'); if (b) openCode(b.dataset.code); });
-    $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); const code = findCode($('searchInput').value); if (code) { $('searchInput').value = ''; openCode(code); } else banner('그 이름이나 코드의 종목을 우리 대시보드 목록에서 찾지 못했어요.', true); });
-    $('finSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && S.c) renderFin(b.dataset.f); });
-    $('partsTable').addEventListener('click', (e) => { const b = e.target.closest('button[data-copy]'); if (!b || !S.c) return; copyPrompt(buildPartPrompt(b.dataset.copy), b, b.textContent); });
-    $('btnFix').addEventListener('click', () => { if (!S.c || !S.qual) return; const w = weakIds(S.qual).slice(0, 8); if (!w.length) return; copyPrompt(buildPartPrompt('FIX', w), $('btnFix'), '빠진·짧은 항목 다시 요청 복사'); });
-    $('btnShowPrompt').addEventListener('click', () => { if (!$('promptBox').value && S.c) $('promptBox').value = buildPartPrompt('P1'); $('promptBox').classList.toggle('hidden'); });
-    $('btnApply').addEventListener('click', () => { const raw = $('pasteBox').value; if (!raw.trim()) { msg('pasteMsg', '붙여 넣은 글이 없어요.', 'err'); return; } applyRaw(raw); });
-    $('fileIn').addEventListener('change', async (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; if (f.size > 300000) { msg('pasteMsg', '파일이 너무 커요(300KB 초과).', 'err'); return; } const t = await f.text(); $('pasteBox').value = t; applyRaw(t, '파일 ' + f.name); e.target.value = ''; });
-    $('btnDownload').addEventListener('click', () => {
+    on('tabs', 'click', (e) => { const b = e.target.closest('button'); if (b) switchTab(b.dataset.tab); });
+    on('recent', 'click', (e) => { const b = e.target.closest('button[data-code]'); if (b) openCode(b.dataset.code); });
+    on('doneList', 'click', (e) => { const b = e.target.closest('button[data-code]'); if (b) openCode(b.dataset.code); });
+    on('searchForm', 'submit', (e) => { e.preventDefault(); const code = findCode($('searchInput').value); if (code) { $('searchInput').value = ''; openCode(code); } else banner('그 이름이나 코드의 종목을 우리 대시보드 목록에서 찾지 못했어요.', true); });
+    on('finSeg', 'click', (e) => { const b = e.target.closest('button'); if (b && S.c) renderFin(b.dataset.f); });
+    on('partsTable', 'click', (e) => { const b = e.target.closest('button[data-copy]'); if (!b || !S.c) return; copyPrompt(buildPartPrompt(b.dataset.copy), b, b.textContent); });
+    on('btnFix', 'click', () => { if (!S.c || !S.qual) return; const w = weakIds(S.qual).slice(0, 8); if (!w.length) return; copyPrompt(buildPartPrompt('FIX', w), $('btnFix'), '빠진·짧은 항목 다시 요청 복사'); });
+    on('btnShowPrompt', 'click', () => { if (!$('promptBox').value && S.c) $('promptBox').value = buildPartPrompt('P1'); $('promptBox').classList.toggle('hidden'); });
+    on('btnApply', 'click', () => { const raw = $('pasteBox').value; if (!raw.trim()) { msg('pasteMsg', '붙여 넣은 글이 없어요.', 'err'); return; } applyRaw(raw); });
+    on('fileIn', 'change', async (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; if (f.size > 300000) { msg('pasteMsg', '파일이 너무 커요(300KB 초과).', 'err'); return; } const t = await f.text(); $('pasteBox').value = t; applyRaw(t, '파일 ' + f.name); e.target.value = ''; });
+    on('btnDownload', 'click', () => {
       if (!S.qual) { msg('pasteMsg', '내려받을 분석이 없어요. 먼저 붙여 넣어 주세요.', 'err'); return; }
       const out = Object.assign({ saved_at: new Date().toISOString() }, S.qual);
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })); a.download = S.code + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
-    $('btnClear').addEventListener('click', async () => { if (!S.code) return; lsDel('qual:' + S.code); try { localStorage.removeItem('dr_qual_' + S.code); } catch (e) {} await loadQual(S.code); renderAll(); msg('pasteMsg', S.qual ? '이 브라우저의 분석을 지웠어요. 저장소 공유본이 있어 그것을 보여 줘요.' : '이 브라우저의 분석을 지웠어요.', 'ok'); });
-    $('btnGemRun').addEventListener('click', runGemini);
-    $('btnGemForget').addEventListener('click', () => { memKey = ''; $('gemKey').value = ''; $('gemRemember').checked = false; lsDel('gemkey'); msg('gemMsg', '키를 지웠어요.', 'ok'); });
+    on('btnClear', 'click', async () => { if (!S.code) return; lsDel('qual:' + S.code); try { localStorage.removeItem('dr_qual_' + S.code); } catch (e) {} await loadQual(S.code); renderAll(); msg('pasteMsg', S.qual ? '이 브라우저의 분석을 지웠어요. 저장소 공유본이 있어 그것을 보여 줘요.' : '이 브라우저의 분석을 지웠어요.', 'ok'); });
+    on('btnGemRun', 'click', runGemini);
+    on('btnGemForget', 'click', () => { memKey = ''; $('gemKey').value = ''; $('gemRemember').checked = false; lsDel('gemkey'); msg('gemMsg', '키를 지웠어요.', 'ok'); });
   }
 
   async function init() {
     bind();
     // 예전 v3 화면이 'gemini_api_key'로 저장해 둔 키: 사용자가 저장을 고른 것이므로 새 이름으로 옮기고 옛 이름은 지운다.
     try { const old = localStorage.getItem('gemini_api_key'); if (old) { lsSet('gemkey', old); localStorage.removeItem('gemini_api_key'); } } catch (e) {}
-    const saved = lsGet('gemkey'); if (saved) { memKey = saved; $('gemKey').value = saved; $('gemRemember').checked = true; }
+    const saved = $('gemKey') ? lsGet('gemkey') : null; if (saved) { memKey = saved; $('gemKey').value = saved; $('gemRemember').checked = true; }
     const h = (location.hash || '').slice(1); if (h && document.getElementById('p-' + h)) switchTab(h);
     await loadList(); renderRecent();
+    if (AUTO) { try { S.queue = await J('queue.json?v=' + H()); } catch (e) { S.queue = null; } renderDone(); }
     const code = (qs.get('code') || '').match(/^\d{5}[0-9A-Z]$/) ? qs.get('code') : (lsGet('last') || '005930');
     openCode(code);
   }
