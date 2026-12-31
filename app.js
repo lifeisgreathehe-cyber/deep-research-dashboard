@@ -589,7 +589,8 @@
           ['지배주주 순이익', ...ys.map((y) => eok(A(y, 'ni')))], ['주당 배당(원)', ...ys.map((y) => dv[y] && fin(dv[y].dps) ? nf(dv[y].dps) : '–')]] },
       };
       const badge = (id) => { const st = secStatus(q, id); return st.st === 'short' ? ` <span class="badge red">짧음 ${nf(st.len)}/${nf(SEC[id].min)}자</span>` : ''; };
-      h += DRReport.render({ parts: PARTS, sections: q.sections, cover, sources: q.sources || [], statusBadge: badge,
+      const rpParts = WHO === '제미나이' ? PARTS : JSON.parse(JSON.stringify(PARTS).replace(/"title":"제미나이 /g, '"title":"' + WHO + ' '));
+      h += DRReport.render({ parts: rpParts, sections: q.sections, cover, sources: q.sources || [], statusBadge: badge,
         extras: (pid) => { const x = (PX[pid] || []).map((k) => B[k]()).join(''); return x ? `<div class="rp-extra">${x}</div>` : ''; } });
     }
     // 예전 형식(한 번에 받은 JSON) 글 칸
