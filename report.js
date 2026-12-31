@@ -73,7 +73,7 @@
         const body = rows.filter((r) => !sep(r)); const hasHead = rows.length > 1 && sep(rows[1]);
         const head = hasHead ? cells(body.shift()) : null;
         const numCell = (x) => /^[-+−▲▼]?[\d,.]+\s*(%|배|원|억원|조원|만본|%p|x)?$/.test(x.replace(/\s*\(추정\)$/, ''));
-        out.push(`<div class="rp-tablewrap"><table class="rp-table">${head ? `<thead><tr>${head.map((x) => `<th>${inline(x)}</th>`).join('')}</tr></thead>` : ''}<tbody>${body.map((r) => `<tr>${cells(r).map((x) => `<td class="${numCell(x) ? 'n' : ''}">${inline(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+        out.push(`<div class="rp-tablewrap"><table class="rp-table">${head ? `<thead><tr>${head.map((x) => `<th>${inline(x)}</th>`).join('')}</tr></thead>` : ''}<tbody>${body.map((r) => `<tr>${cells(r).map((x, ci) => `<td class="${ci && numCell(x) ? 'n' : ''}">${inline(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
         continue;
       }
       if (/^([-*•]|\d+[.)])\s+/.test(t)) {
@@ -94,34 +94,40 @@
     const addRef = (r) => { const k = (r.url || r.title || '').trim(); if (!k || seen.has(k)) return; seen.add(k); refs.push(r); };
     let h = '<article class="rp">';
     const c = o.cover;
+    let cv = '';
     if (c) {
-      h += `<header class="rp-cover"><div class="rp-cname">${esc(c.name)} <span>(${esc(c.code)})</span></div>${c.headline ? `<div class="rp-headline">${esc(c.headline)}</div>` : ''}<div class="rp-meta">${esc(c.date || '')} · ${esc(c.by || '제미나이')} 독자 분석 · 숫자는 공시·시세 자동 수집</div>`;
-      h += `<div class="rp-covergrid"><div class="rp-coverleft">${c.summary ? `<div class="rp-boxlab">개요</div>${md(splitCites(c.summary).body)}` : ''}</div>`;
-      if (c.stats && c.stats.length) h += `<table class="rp-stats"><tbody>${c.stats.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table>`;
-      h += '</div>';
-      if (c.table && c.table.cols.length) h += `<div class="rp-tablewrap"><table class="rp-table rp-fin"><thead><tr><th>항목(억원)</th>${c.table.cols.map((x) => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${c.table.rows.map((r) => `<tr><td>${esc(r[0])}</td>${r.slice(1).map((x) => `<td class="n">${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-      h += '</header>';
+      cv += `<header class="rp-cover" id="rp-cover"><div class="rp-cname">${esc(c.name)} <span>(${esc(c.code)})</span></div>${c.headline ? `<div class="rp-headline">${esc(c.headline)}</div>` : ''}<div class="rp-meta">${esc(c.date || '')} · ${esc(c.by || '제미나이')} 독자 분석 · 숫자는 공시·시세 자동 수집</div>`;
+      cv += `<div class="rp-covergrid"><div class="rp-coverleft">${c.summary ? `<div class="rp-boxlab">개요</div>${md(splitCites(c.summary).body)}` : ''}</div>`;
+      if (c.stats && c.stats.length) cv += `<table class="rp-stats"><tbody>${c.stats.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table>`;
+      cv += '</div>';
+      if (c.table && c.table.cols.length) cv += `<div class="rp-tablewrap"><table class="rp-table rp-fin"><thead><tr><th>항목(억원)</th>${c.table.cols.map((x) => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${c.table.rows.map((r) => `<tr><td>${esc(r[0])}</td>${r.slice(1).map((x) => `<td class="n">${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      cv += '</header>';
     }
-    // 목차
-    const have = parts.map((p) => ({ p, list: p.sections.filter((s) => secs[s.id]) }));
-    h += `<nav class="rp-toc"><div class="rp-boxlab">목차</div><ol>${parts.map((p, pi) => `<li><b>${esc(p.title)}</b><ol>${p.sections.map((s, si) => secs[s.id] ? `<li><button type="button" data-rp-go="${esc(s.id)}">${pi + 1}.${si + 1} ${esc(s.title)}</button>${o.statusBadge ? o.statusBadge(s.id) : ''}</li>` : `<li class="rp-missing">${pi + 1}.${si + 1} ${esc(s.title)} <span>(아직 없음)</span></li>`).join('')}</ol></li>`).join('')}</ol></nav>`;
-    have.forEach(({ p, list }, pi) => {
-      if (list.length) {
-        h += `<section class="rp-chap"><h2 class="rp-chaptitle"><span>${pi + 1}</span>${esc(p.title)}</h2>`;
-        p.sections.forEach((s, si) => {
-          const x = secs[s.id]; if (!x) return;
-          h += `<section class="rp-sec" id="rp-${esc(s.id)}"><h3>${pi + 1}.${si + 1} ${esc(x.title && x.title.length < 40 ? x.title : s.title)}${o.statusBadge ? o.statusBadge(s.id) : ''}</h3>`;
-          if (!x.body && x.na_reason) h += `<p class="rp-na">해당 없음 — ${esc(splitCites(x.na_reason).body)}</p>`;
-          else { const sc = splitCites(x.body); sc.cites.forEach((t) => addRef({ title: t })); h += md(sc.body); }
-          h += '</section>';
-        });
+    // 큰 목차(위에 붙어 있음): 누르면 그 장으로 바로 이동
+    const chapLabel = (p, pi) => `${pi + 1} ${p.title}`;
+    h += `<nav class="rp-bigtoc">${c ? '<button type="button" data-rp-go="cover">표지</button>' : ''}${parts.map((p, pi) => `<button type="button" data-rp-go="chap-${esc(p.id)}"${p.sections.some((s) => secs[s.id]) ? '' : ' class="off"'}><b>${pi + 1}</b> ${esc(p.title)}</button>`).join('')}<button type="button" data-rp-go="refs">참고 자료</button></nav>`;
+    // 앞 펼침: 왼쪽 표지, 오른쪽 세부 목차
+    h += `<div class="rp-spread rp-front">${cv}<details class="rp-toc" open><summary>세부 목차 (항목 ${Object.keys(secs).length}개 받음)</summary><ol>${parts.map((p, pi) => `<li><b>${esc(chapLabel(p, pi))}</b><ol>${p.sections.map((s, si) => secs[s.id] ? `<li><button type="button" data-rp-go="${esc(s.id)}">${pi + 1}.${si + 1} ${esc(s.title)}</button>${o.statusBadge ? o.statusBadge(s.id) : ''}</li>` : `<li class="rp-missing">${pi + 1}.${si + 1} ${esc(s.title)} <span>(아직 없음)</span></li>`).join('')}</ol></li>`).join('')}</ol></details></div>`;
+    // 펼친 책처럼: 왼쪽 1장·오른쪽 2장, 그다음 3·4장, 5·6장
+    h += '<div class="rp-spread">';
+    parts.forEach((p, pi) => {
+      const list = p.sections.filter((s) => secs[s.id]);
+      h += `<section class="rp-page" id="rp-chap-${esc(p.id)}"><h2 class="rp-chaptitle"><span>${pi + 1}</span>${esc(p.title)}</h2>`;
+      if (!list.length) h += '<p class="rp-na">이 장의 원고가 아직 없어요.</p>';
+      list.forEach((s) => {
+        const si = p.sections.indexOf(s); const x = secs[s.id];
+        h += `<section class="rp-sec" id="rp-${esc(s.id)}"><h3>${pi + 1}.${si + 1} ${esc(x.title && x.title.length < 40 ? x.title : s.title)}${o.statusBadge ? o.statusBadge(s.id) : ''}</h3>`;
+        if (!x.body && x.na_reason) h += `<p class="rp-na">해당 없음 — ${esc(splitCites(x.na_reason).body)}</p>`;
+        else { const sc = splitCites(x.body); sc.cites.forEach((t) => addRef({ title: t })); h += md(sc.body); }
         h += '</section>';
-      }
+      });
       if (o.extras) h += o.extras(p.id) || '';
+      h += `<div class="rp-pageno">— ${pi + 1} —</div></section>`;
     });
+    h += '</div>';
     (o.sources || []).forEach(addRef);
     if (refs.length) {
-      h += `<section class="rp-refs"><h2 class="rp-chaptitle"><span>※</span>참고 자료 (${refs.length})</h2><ol>${refs.map((r) => { const u = safeUrl(r.url); const t = esc(r.title || r.url || ''); return `<li>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>` : inline(r.title || '')}${r.date ? ` <span>${esc(r.date)}</span>` : ''}</li>`; }).join('')}</ol></section>`;
+      h += `<section class="rp-refs" id="rp-refs"><h2 class="rp-chaptitle"><span>※</span>참고 자료 (${refs.length})</h2><ol>${refs.map((r) => { const u = safeUrl(r.url); const t = esc(r.title || r.url || ''); return `<li>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>` : inline(r.title || '')}${r.date ? ` <span>${esc(r.date)}</span>` : ''}</li>`; }).join('')}</ol></section>`;
     }
     return h + '</article>';
   }
