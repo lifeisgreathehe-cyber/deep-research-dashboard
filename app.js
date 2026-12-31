@@ -969,6 +969,7 @@
   function switchTab(t) {
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
     document.querySelectorAll('main .panel').forEach((p) => p.classList.toggle('hidden', p.id !== 'p-' + t));
+    document.body.classList.toggle('tab-qual', t === 'qual');  // 리포트 탭: 머리말을 고정하지 않아 위로 올라가게
     try { history.replaceState(null, '', location.search + '#' + t); } catch (e) {}
   }
   function on(id, ev, fn) { const el = $(id); if (el) el.addEventListener(ev, fn); }  // 없는 칸은 건너뜀
