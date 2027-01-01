@@ -290,6 +290,45 @@
   }
 
   // ---------- 그리기 ----------
+  // ---------- 가나다순 분석 기업 탭: 한글(가나다) → 영문(ABC) → 그 밖 순서, 첫 글자 묶음 ----------
+  const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', CHO1 = 'ㄱㄱㄴㄷㄷㄹㅁㅂㅂㅅㅅㅇㅈㅈㅊㅋㅌㅍㅎ';
+  function initial(name) {
+    const ch = String(name || '').trim().charAt(0), k = ch.charCodeAt(0);
+    if (k >= 0xAC00 && k <= 0xD7A3) { const i = Math.floor((k - 0xAC00) / 588); return [0, CHO.indexOf(CHO1[i]), CHO1[i]]; }
+    if (/[A-Za-z]/.test(ch)) { const u = ch.toUpperCase(); return [1, u.charCodeAt(0), u]; }
+    return [2, 0, '기타'];
+  }
+  function analyzedList() {  // [{code, name, head}]
+    const out = [];
+    if (AUTO) {
+      const qu = S.queue || {}; const heads = qu.heads || {};
+      (qu.done || []).forEach((c) => out.push({ code: c, head: heads[c] || '' }));
+    } else {  // 제미나이 화면: 이 브라우저에 붙여 넣어 저장한 분석
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i) || ''; const m = k.match(/^(?:.*qual:|dr_qual_)(\d{5}[0-9A-Z])$/);
+          if (!m || !(k.startsWith(LS + 'qual:') || k.startsWith('dr_qual_')) || out.some((x) => x.code === m[1])) continue;
+          let head = ''; try { const v = JSON.parse(localStorage.getItem(k)); const d = (v && v.data) || v || {}; head = d.headline || ''; } catch (e) {}
+          out.push({ code: m[1], head });
+        }
+      } catch (e) {}
+    }
+    out.forEach((x) => { const mm = meta(x.code); x.name = mm ? mm.name : x.code; x.grp = mm ? (mm.ind_name || '') + (mm.group ? ' · ' + mm.group : '') : ''; x.ini = initial(x.name); });
+    return out.sort((a, b) => a.ini[0] - b.ini[0] || a.name.localeCompare(b.name, a.ini[0] === 1 ? 'en' : 'ko'));
+  }
+  function renderList() {
+    const body = $('listBody'); if (!body) return;
+    const q = String(($('listFilter') || {}).value || '').trim().toLowerCase();
+    const all = analyzedList();
+    const rows = q ? all.filter((x) => (x.name + ' ' + x.code + ' ' + x.head + ' ' + x.grp).toLowerCase().includes(q)) : all;
+    $('listTitle').textContent = (AUTO ? WHO + ' 원고가 있는 기업 ' : '이 브라우저에 분석을 저장한 기업 ') + all.length + '개 (가나다 → ABC 순)';
+    if (!all.length) { body.innerHTML = `<p class="muted">${AUTO ? '아직 원고가 있는 기업이 없어요.' : '아직 붙여 넣어 저장한 분석이 없어요. 4번 탭에서 제미나이 답을 붙여 넣으면 여기에 모여요.'}</p>`; return; }
+    if (!rows.length) { body.innerHTML = '<p class="muted">찾는 이름이 목록에 없어요.</p>'; return; }
+    const groups = []; rows.forEach((x) => { const g = groups[groups.length - 1]; if (g && g.key === x.ini[2]) g.items.push(x); else groups.push({ key: x.ini[2], items: [x] }); });
+    body.innerHTML = groups.map((g) => `<div class="lgrp"><h3>${esc(g.key)}</h3><div class="litems">` + g.items.map((x) =>
+      `<button class="litem" data-code="${esc(x.code)}"><b>${esc(x.name)}</b><span class="c">${esc(x.code)}</span>${x.head ? `<span class="h">${esc(x.head)}</span>` : ''}${x.grp ? `<span class="g">${esc(x.grp)}</span>` : ''}</button>`).join('') + '</div></div>').join('');
+  }
+
   // 자동 원고 화면(claude/): 작성 안내와 원고가 있는 회사 목록
   function queueNote() {
     const qu = S.queue; const name = (meta(S.code) || {}).name || S.code;
@@ -971,6 +1010,7 @@
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
     document.querySelectorAll('main .panel').forEach((p) => p.classList.toggle('hidden', p.id !== 'p-' + t));
     document.body.classList.toggle('tab-qual', t === 'qual');  // 리포트 탭: 머리말을 고정하지 않아 위로 올라가게
+    document.body.classList.toggle('tab-list', t === 'list'); if (t === 'list') renderList();
     try { history.replaceState(null, '', location.search + '#' + t); } catch (e) {}
   }
   function on(id, ev, fn) { const el = $(id); if (el) el.addEventListener(ev, fn); }  // 없는 칸은 건너뜀
@@ -979,6 +1019,8 @@
     on('tabs', 'click', (e) => { const b = e.target.closest('button'); if (b) switchTab(b.dataset.tab); });
     on('recent', 'click', (e) => { const b = e.target.closest('button[data-code]'); if (b) openCode(b.dataset.code); });
     on('doneList', 'click', (e) => { const b = e.target.closest('button[data-code]'); if (b) openCode(b.dataset.code); });
+    on('listBody', 'click', async (e) => { const b = e.target.closest('button[data-code]'); if (!b) return; switchTab('qual'); window.scrollTo(0, 0); await openCode(b.dataset.code); });
+    on('listFilter', 'input', renderList);
     on('searchForm', 'submit', (e) => { e.preventDefault(); const code = findCode($('searchInput').value); if (code) { $('searchInput').value = ''; openCode(code); } else banner('그 이름이나 코드의 종목을 우리 대시보드 목록에서 찾지 못했어요.', true); });
     on('finSeg', 'click', (e) => { const b = e.target.closest('button'); if (b && S.c) renderFin(b.dataset.f); });
     on('partsTable', 'click', (e) => { const b = e.target.closest('button[data-copy]'); if (!b || !S.c) return; copyPrompt(buildPartPrompt(b.dataset.copy), b, b.textContent); });
@@ -1004,6 +1046,7 @@
     const h = (location.hash || '').slice(1); if (h && document.getElementById('p-' + h)) switchTab(h);
     await loadList(); renderRecent();
     if (AUTO) { try { S.queue = await J('queue.json?v=' + H()); } catch (e) { S.queue = null; } renderDone(); }
+    renderList();
     const code = (qs.get('code') || '').match(/^\d{5}[0-9A-Z]$/) ? qs.get('code') : (lsGet('last') || '005930');
     openCode(code);
   }
