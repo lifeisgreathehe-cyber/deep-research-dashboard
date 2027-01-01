@@ -1047,7 +1047,15 @@
     const saved = $('gemKey') ? lsGet('gemkey') : null; if (saved) { memKey = saved; $('gemKey').value = saved; $('gemRemember').checked = true; }
     const h = (location.hash || '').slice(1); if (h && document.getElementById('p-' + h)) switchTab(h);
     await loadList(); renderRecent();
-    if (AUTO) { try { S.queue = await J('queue.json?v=' + H()); } catch (e) { S.queue = null; } renderDone(); }
+    if (AUTO) {
+      try { S.queue = await J('queue.json?v=' + H()); } catch (e) { S.queue = null; }
+      // 새 원고는 queue.json(암호문)을 고치지 않고 queue.d/<코드>.json({code, head}, 암호문) 한 조각만 더한다. config.js codes에 있는 코드만 찾아본다.
+      const q = S.queue || (S.queue = { order: [], done: [], heads: {} }); q.done = q.done || []; q.heads = q.heads || {}; q.order = q.order || [];
+      await Promise.all((CFG.codes || []).filter((c) => !q.done.includes(c)).map(async (c) => {
+        try { const x = await J('queue.d/' + c + '.json?v=' + H()); if (x && x.code === c) { q.done.push(c); if (!q.order.includes(c)) q.order.push(c); if (x.head) q.heads[c] = x.head; } } catch (e) {}
+      }));
+      renderDone();
+    }
     renderList();
     const code = (qs.get('code') || '').match(/^\d{5}[0-9A-Z]$/) ? qs.get('code') : (lsGet('last') || '005930');
     openCode(code);

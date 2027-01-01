@@ -13,4 +13,4 @@ https://lifeisgreathehe-cyber.github.io/deep-research-dashboard/claude/
 - 저장소가 공개라서 **원고 파일은 암호문으로만 올립니다.** `qual/<코드>.json`과 `queue.json`은 `{"drlock":1,...}` 형식이고, 비밀번호로 푼 열쇠가 있어야 읽혀요.
 - 원고를 새로 쓰거나 고친 뒤 커밋 전에 반드시: `node tools/seal.mjs claude/qual/<코드>.json claude/queue.json` → `node tools/seal.mjs --check`가 통과해야 해요. 평문을 한 번이라도 커밋하면 공개 기록에 영구히 남아요.
 - 암호화는 공개키(`lock/key.json`의 pub)만 쓰므로 비밀번호가 필요 없어요. 비밀번호는 채진만 알고, 채팅·저장소 어디에도 두지 않아요.
-- queue.json을 고칠 때: 암호문이면 먼저 풀 수 없으니, 작업 브랜치에 남아 있는 평문 사본(커밋하지 않은 것)에서 고치거나 화면에서 내려받은 값을 기준으로 새로 만들어 암호화해요.
+- 새 원고를 더할 때 queue.json(암호문, 비밀번호 없이는 못 고침)은 건드리지 않아요. 대신 ① `config.js`의 codes에 코드 추가 ② `claude/queue.d/<코드>.json`에 `{"code":"<코드>","head":"<headline>"}` 작성 ③ `node tools/seal.mjs claude/qual/<코드>.json claude/queue.d/<코드>.json` ④ `node tools/seal.mjs --check`. 화면이 queue.json과 queue.d 조각을 합쳐 목록을 만들어요.

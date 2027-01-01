@@ -11,7 +11,7 @@ const b64 = (u) => Buffer.from(u).toString('base64');
 
 function targets() {
   const out = [];
-  for (const d of ['claude/qual', 'qual']) if (existsSync(root + d)) for (const f of readdirSync(root + d)) if (/^\d{5}[0-9A-Z]\.json$/.test(f)) out.push(d + '/' + f);
+  for (const d of ['claude/qual', 'claude/queue.d', 'qual']) if (existsSync(root + d)) for (const f of readdirSync(root + d)) if (/^\d{5}[0-9A-Z]\.json$/.test(f)) out.push(d + '/' + f);
   if (existsSync(root + 'claude/queue.json')) out.push('claude/queue.json');
   return out;
 }

@@ -16,7 +16,7 @@ const aes = await C.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: ub(old.sa
 let jwk; try { jwk = JSON.parse(new TextDecoder().decode(await C.decrypt({ name: 'AES-GCM', iv: ub(old.priv.iv) }, aes, ub(old.priv.ct)))); } catch (e) { console.error('옛 비밀번호가 맞지 않아요'); process.exit(1); }
 const priv = await C.importKey('jwk', jwk, EC, false, ['deriveBits']);
 const files = [];
-for (const d of ['claude/qual', 'qual']) if (existsSync(root + d)) for (const f of readdirSync(root + d)) if (/^\d{5}[0-9A-Z]\.json$/.test(f)) files.push(d + '/' + f);
+for (const d of ['claude/qual', 'claude/queue.d', 'qual']) if (existsSync(root + d)) for (const f of readdirSync(root + d)) if (/^\d{5}[0-9A-Z]\.json$/.test(f)) files.push(d + '/' + f);
 if (existsSync(root + 'claude/queue.json')) files.push('claude/queue.json');
 for (const p of files) {
   const o = JSON.parse(readFileSync(root + p, 'utf8')); if (o.drlock !== 1) continue;
