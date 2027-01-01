@@ -47,7 +47,8 @@
   async function J(url, opt) {
     const r = await fetch(url, Object.assign({ cache: 'no-cache' }, opt || {}));
     if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
-    return r.json();
+    const j = await r.json();
+    return (j && j.drlock === 1 && window.DRLock) ? window.DRLock.open(j) : j;  // 암호화된 원고는 비밀번호로 푼 열쇠로 연다(lock/lock.js)
   }
   const H = () => Math.floor(Date.now() / 36e5);  // 한 시간 단위 캐시 깨기
 
@@ -1028,10 +1029,10 @@
     on('btnShowPrompt', 'click', () => { if (!$('promptBox').value && S.c) $('promptBox').value = buildPartPrompt('P1'); $('promptBox').classList.toggle('hidden'); });
     on('btnApply', 'click', () => { const raw = $('pasteBox').value; if (!raw.trim()) { msg('pasteMsg', '붙여 넣은 글이 없어요.', 'err'); return; } applyRaw(raw); });
     on('fileIn', 'change', async (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; if (f.size > 300000) { msg('pasteMsg', '파일이 너무 커요(300KB 초과).', 'err'); return; } const t = await f.text(); $('pasteBox').value = t; applyRaw(t, '파일 ' + f.name); e.target.value = ''; });
-    on('btnDownload', 'click', () => {
+    on('btnDownload', 'click', async () => {
       if (!S.qual) { msg('pasteMsg', '내려받을 분석이 없어요. 먼저 붙여 넣어 주세요.', 'err'); return; }
       const out = Object.assign({ saved_at: new Date().toISOString() }, S.qual);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })); a.download = S.code + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify((window.DRLock && window.DRLock.hasKey()) ? await window.DRLock.seal(out) : out, null, 2)], { type: 'application/json' })); a.download = S.code + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
     on('btnClear', 'click', async () => { if (!S.code) return; lsDel('qual:' + S.code); try { localStorage.removeItem('dr_qual_' + S.code); } catch (e) {} await loadQual(S.code); renderAll(); msg('pasteMsg', S.qual ? '이 브라우저의 분석을 지웠어요. 저장소 공유본이 있어 그것을 보여 줘요.' : '이 브라우저의 분석을 지웠어요.', 'ok'); });
     on('btnGemRun', 'click', runGemini);
@@ -1039,6 +1040,7 @@
   }
 
   async function init() {
+    if (window.DRLock) await window.DRLock.ready;  // 비밀번호를 넣기 전에는 아무것도 읽지 않는다
     bind();
     // 예전 v3 화면이 'gemini_api_key'로 저장해 둔 키: 사용자가 저장을 고른 것이므로 새 이름으로 옮기고 옛 이름은 지운다.
     try { const old = localStorage.getItem('gemini_api_key'); if (old) { lsSet('gemkey', old); localStorage.removeItem('gemini_api_key'); } } catch (e) {}
