@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://lifeisgreathehe-cyber.github.io https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Claude 정성분석 리포트 · 숫자는 자동, 정성 분석은 Claude</title>
-<link rel="stylesheet" href="../style.css?v=20261231a">
+<link rel="stylesheet" href="../style.css?v=20270101a">
 <link rel="stylesheet" href="../report.css?v=20261231a">
 </head>
 <body>
@@ -32,6 +32,7 @@
     <div id="recent" class="recent"></div>
     <div id="doneList" class="recent"></div>
     <nav id="tabs" class="tabs">
+      <button data-tab="list" class="listtab">가나다순 분석 기업</button>
       <button data-tab="overview" class="active">1. 개요·지배구조</button>
       <button data-tab="fin">2. 재무 10년</button>
       <button data-tab="val">3. 사이클·가치평가</button>
@@ -45,6 +46,10 @@
 <main class="wrap">
   <div id="banner" class="banner hidden"></div>
   <section id="kpis" class="kpis"></section>
+
+  <section id="p-list" class="panel hidden">
+    <div class="card"><div class="row between wrapgap"><h2 id="listTitle">분석한 기업</h2><input id="listFilter" type="text" placeholder="목록에서 찾기" autocomplete="off"></div><div id="listBody"></div></div>
+  </section>
 
   <section id="p-overview" class="panel">
     <div class="grid3">
@@ -121,6 +126,6 @@
 <script src="config.js"></script>
 <script src="../parts.js?v=20261231a"></script>
 <script src="../report.js?v=20261231a"></script>
-<script src="../app.js?v=20261231b"></script>
+<script src="../app.js?v=20270101a"></script>
 </body>
 </html>

@@ -95,3 +95,12 @@ code{background:#f1f5f9;padding:1px 4px;border-radius:4px;font-size:12px}
 @media(max-width:900px){.sec{scroll-margin-top:10px}}
 body.tab-qual .top{position:static;padding:8px 0 6px}body.tab-qual .top h1{font-size:19px;margin:2px 0 0}body.tab-qual .tabs{margin-top:6px;padding-top:6px}body.tab-qual main{padding-top:8px}body.tab-qual #qualHead{margin-bottom:6px}
 body.tab-qual #kpis,body.tab-qual .top .badges,body.tab-qual #subtitle{display:none}
+/* 가나다순 분석 기업 탭 */
+.tabs button.listtab{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}.tabs button.listtab.active{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
+body.tab-list #kpis{display:none}
+#listFilter{border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;font-size:13px;min-width:200px}
+.lgrp{margin-top:14px}.lgrp h3{font-size:15px;margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid #e2e8f0;color:#0f172a}
+.litems{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px}
+.litem{text-align:left;border:1px solid #e2e8f0;background:#fff;border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit}
+.litem:hover{border-color:#2563eb;background:#f8fafc}.litem b{font-size:14px}.litem .c{color:#64748b;font-size:12px;margin-left:6px}
+.litem .h{display:block;color:#334155;font-size:12.5px;margin-top:4px;line-height:1.45}.litem .g{display:block;color:#94a3b8;font-size:11.5px;margin-top:3px}
