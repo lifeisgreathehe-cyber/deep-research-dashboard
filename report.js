@@ -66,11 +66,12 @@
         const txt = q.join(' ').replace(/^\**\s*핵심\s*[:：]\s*\**\s*/, '');
         out.push(`<div class="rp-key"><span class="rp-keylab">핵심</span>${inline(txt)}</div>`); continue;
       }
-      if (/^\|.*\|\s*$/.test(t)) {
-        const rows = []; while (i < lines.length && /^\|.*\|\s*$/.test(lines[i].trim())) { rows.push(lines[i].trim()); i++; }
+      if (/^\|/.test(t)) {  // 끝의 | 가 빠진 줄도 표로 본다
+        const rows = []; while (i < lines.length && /^\|/.test(lines[i].trim())) { rows.push(lines[i].trim().replace(/\|?\s*$/, '|')); i++; }
         const cells = (r) => r.replace(/^\||\|$/g, '').split('|').map((x) => x.trim());
         const sep = (r) => /^\|?[\s:|-]+\|?$/.test(r) && /-/.test(r);
-        const body = rows.filter((r) => !sep(r)); const hasHead = rows.length > 1 && sep(rows[1]);
+        const body = rows.filter((r) => !sep(r)); const hasHead = rows.length > 1 && !sep(rows[0]) && sep(rows[1]) && body.length > 0;
+        if (!body.length) continue;  // 구분선만 있는 표는 건너뜀
         const head = hasHead ? cells(body.shift()) : null;
         const numCell = (x) => /^[-+−▲▼]?[\d,.]+\s*(%|배|원|억원|조원|만본|%p|x)?$/.test(x.replace(/\s*\(추정\)$/, ''));
         out.push(`<div class="rp-tablewrap"><table class="rp-table">${head ? `<thead><tr>${head.map((x) => `<th>${inline(x)}</th>`).join('')}</tr></thead>` : ''}<tbody>${body.map((r) => `<tr>${cells(r).map((x, ci) => `<td class="${ci && numCell(x) ? 'n' : ''}">${inline(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
@@ -82,6 +83,7 @@
         out.push(`<${ord ? 'ol' : 'ul'} class="rp-list">${items.map((x) => `<li>${inline(x)}</li>`).join('')}</${ord ? 'ol' : 'ul'}>`); continue;
       }
       const buf = []; while (i < lines.length && lines[i].trim() && !isBlock(lines[i].trim())) { buf.push(lines[i].trim()); i++; }
+      if (!buf.length) { buf.push(t); i++; }  // 어떤 규칙에도 안 맞는 줄: 그냥 문단으로(같은 줄에서 멈추지 않게)
       paras(buf.join(' ')).forEach((p) => out.push(`<p>${inline(p)}</p>`));
     }
     return out.join('');
