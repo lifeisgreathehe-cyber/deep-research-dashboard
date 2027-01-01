@@ -97,7 +97,7 @@
   #drlock label{font-size:13px;color:#444;display:block;margin:6px 0}
   #drlock .err{color:#c0262d;font-size:14px;min-height:20px} #drlock .ok{color:#137a3a}
   #drlock textarea{width:100%;box-sizing:border-box;height:120px;font-size:12px;font-family:monospace;margin:8px 0}
-  .drlock-btn{position:fixed;right:12px;bottom:12px;z-index:9999;font-size:12px;padding:6px 10px;border-radius:16px;border:1px solid #c5ccd8;background:#fff;color:#334;cursor:pointer}`;
+  .drlock-btn{position:fixed;right:12px;bottom:12px;z-index:9999;font-size:12px;text-decoration:none;padding:6px 10px;border-radius:16px;border:1px solid #c5ccd8;background:#fff;color:#334;cursor:pointer}`;
   function style() { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }
   function el(html) { const d = document.createElement('div'); d.id = 'drlock'; d.innerHTML = '<div class="box">' + html + '</div>'; document.body.appendChild(d); return d; }
   const $ = (id) => document.getElementById(id);
@@ -121,9 +121,9 @@
     });
   }
 
-  function showSetup() {
-    const d = el(`<h2>🔑 비밀번호 만들기</h2>
-      <p>아직 비밀번호가 없어요. 앞으로 쓸 비밀번호를 정해 주세요. <b>10글자 이상</b>, 다른 곳에서 쓰지 않는 문장형을 권해요(예: 띄어쓰기 섞인 짧은 문장).</p>
+  function showSetup(change) {
+    const d = el(`<h2>🔑 비밀번호 ${change ? '바꾸기' : '만들기'}</h2>
+      <p>${change ? '새로 쓸 비밀번호를 정해 주세요. 지금 비밀번호는 Claude가 새 열쇠를 넣을 때까지 그대로 쓰여요.' : '아직 비밀번호가 없어요. 앞으로 쓸 비밀번호를 정해 주세요.'} <b>10글자 이상</b>, 다른 곳에서 쓰지 않는 문장형을 권해요(예: 띄어쓰기 섞인 짧은 문장).</p>
       <p>비밀번호는 이 화면 밖으로 나가지 않아요. 잊어버리면 되찾을 수 없으니 따로 적어 두세요.</p>
       <form id="drlSet" autocomplete="off"><input id="drlP1" type="password" autocomplete="new-password" placeholder="새 비밀번호">
       <input id="drlP2" type="password" autocomplete="new-password" placeholder="한 번 더"><div id="drlErr" class="err"></div>
@@ -153,6 +153,8 @@
     PRIV = k; document.documentElement.classList.remove('drlocked');
     const b = document.createElement('button'); b.className = 'drlock-btn'; b.type = 'button'; b.textContent = '🔒 잠그기'; b.title = '이 기기에 기억한 열쇠를 지우고 잠가요';
     b.addEventListener('click', lockNow); document.body.appendChild(b);
+    const c = document.createElement('a'); c.className = 'drlock-btn'; c.style.right = '96px'; c.textContent = '🔑 비밀번호 바꾸기';
+    const u = new URL(location.href); u.searchParams.set('setpw', '1'); c.href = u.toString(); document.body.appendChild(c);
     resolveReady(true);
   }
 
@@ -161,7 +163,7 @@
       const r = await fetch(new URL('key.json?v=' + Date.now(), base), { cache: 'no-store' });
       if (r.ok) { const k = await r.json(); if (k && k.drlock_key === 1) KEYFILE = k; }
     } catch (e) {}
-    if (!KEYFILE) { showSetup(); return; }
+    if (!KEYFILE || new URLSearchParams(location.search).has('setpw')) { showSetup(!!KEYFILE); return; }
     PUB = await C.importKey('jwk', KEYFILE.pub, EC, true, []);
     const saved = await idbGet();
     if (saved && saved.k && saved.x === KEYFILE.pub.x) { done(saved.k); return; }
